@@ -30,6 +30,8 @@ cryptography==50.0.2
     # via -r requirements.in
 dj-database-url==3.1.2
     # via -r requirements.in
+django-cors-headers==4.9.0
+    # via -r requirements.in
 django==5.2.19
     # via
     #   -r requirements.in
@@ -64,6 +66,8 @@ pyotp==2.10.0
     # via -r requirements.in
 python-dateutil==2.9.0.post0
     # via celery
+python-dotenv==1.2.1
+    # via -r requirements.in
 pyyaml==6.0.3
     # via drf-spectacular
 redis==8.1.0

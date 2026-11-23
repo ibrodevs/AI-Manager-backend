@@ -6,6 +6,8 @@ __pycache__/
 .env
 .env.local
 .env.docker
+.env.*
+!.env.*.example
 staticfiles/
 *.log
 .DS_Store

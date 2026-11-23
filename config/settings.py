@@ -1,9 +1,21 @@
 import os, sys
 from pathlib import Path
 import dj_database_url
+from dotenv import load_dotenv
+from corsheaders.defaults import default_headers
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+# WSGI, management commands and the background runner share one configuration.
+# Explicit process environment always takes precedence over the local file.
+load_dotenv(BASE_DIR / ".env", override=False)
+
+
+def env_list(name, default=""):
+    return [value.strip() for value in os.getenv(name, default).split(",") if value.strip()]
+
+
 DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
+PYTHONANYWHERE_FREE = os.getenv("PYTHONANYWHERE_FREE", "0") == "1"
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     if not DEBUG and "test" not in sys.argv:
@@ -11,9 +23,7 @@ if not SECRET_KEY:
             "Set DJANGO_SECRET_KEY (or DJANGO_DEBUG=1 for local development)"
         )
     SECRET_KEY = "local-development-only-never-use-in-production"
-ALLOWED_HOSTS = os.getenv(
-    "DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"
-).split(",")
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -23,10 +33,12 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "drf_spectacular",
+    "corsheaders",
     "core",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -34,6 +46,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "core.middleware.TenantMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
@@ -60,8 +73,13 @@ if (
     not DEBUG
     and "test" not in sys.argv
     and DATABASES["default"]["ENGINE"].endswith("sqlite3")
+    and not PYTHONANYWHERE_FREE
 ):
     raise RuntimeError("Production requires PostgreSQL with RLS; set DATABASE_URL")
+if PYTHONANYWHERE_FREE:
+    if not DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+        raise RuntimeError("PYTHONANYWHERE_FREE requires a local SQLite database")
+    DATABASES["default"].setdefault("OPTIONS", {})["timeout"] = 20
 
 AUTH_PASSWORD_VALIDATORS = [
     {
@@ -102,6 +120,20 @@ SPECTACULAR_SETTINGS = {
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+# Any website can call the token-authenticated API. Admin/session cookies are
+# deliberately excluded: public CORS is not permission to read tenant data.
+CORS_ALLOW_ALL_ORIGINS = os.getenv("CORS_ALLOW_ALL_ORIGINS", "1") == "1"
+CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS")
+CORS_ALLOW_CREDENTIALS = False
+CORS_URLS_REGEX = r"^/api/.*$"
+CORS_ALLOW_HEADERS = (*default_headers, "x-company-id", "x-webhook-timestamp", "x-webhook-signature")
+# Enable only behind a proxy that sets/strips this header (PythonAnywhere).
+if os.getenv("DJANGO_TRUST_PROXY", "0") == "1":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    REST_FRAMEWORK["NUM_PROXIES"] = 1
+SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "0") == "1"
+SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_SECURE_HSTS_SECONDS", "0"))
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 EMAIL_BACKEND = os.getenv(
@@ -126,5 +158,14 @@ if os.getenv("CACHE_URL"):
         "default": {
             "BACKEND": "django.core.cache.backends.redis.RedisCache",
             "LOCATION": os.environ["CACHE_URL"],
+        }
+    }
+elif not DEBUG and not PYTHONANYWHERE_FREE and "test" not in sys.argv:
+    # Shared throttling across WSGI workers without requiring a Redis service.
+    # PostgreSQL deployments create this with manage.py createcachetable.
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "allmanager_cache",
         }
     }

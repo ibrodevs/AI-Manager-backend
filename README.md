@@ -2,6 +2,10 @@
 
 Самостоятельный backend ALL-менеджера: Django REST Framework, PostgreSQL с RLS, Redis/Celery.
 
+Для бесплатного PythonAnywhere есть отдельный профиль `PYTHONANYWHERE_FREE=1`:
+SQLite, WSGI, без Redis и постоянных фоновых задач. Инструкция —
+[PYTHONANYWHERE.md](docs/PYTHONANYWHERE.md). Этот демонстрационный профиль не имеет PostgreSQL RLS.
+
 Frontend находится отдельно: [ibrodevs/AI-Manager](https://github.com/ibrodevs/AI-Manager).
 
 ```bash
@@ -21,6 +25,7 @@ DJANGO_API_URL=http://127.0.0.1:8000/api/v1
 - [Матрица приёмки MVP и оставшиеся требования](docs/MVP_ACCEPTANCE.md)
 - [Отчёт о стабилизации этапа A](docs/PHASE_A_REPORT.md)
 - [OpenAPI](openapi.yaml)
+- [Деплой на PythonAnywhere и подключение Vercel](docs/PYTHONANYWHERE.md)
 
 Подключение реальных провайдеров и полная приёмка ТЗ остаются отдельными задачами. Статус реализации при разделении репозиториев не изменялся.
 
