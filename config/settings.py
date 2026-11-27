@@ -151,6 +151,34 @@ CELERY_BEAT_SCHEDULE = {
     "waitlist": {"task": "core.tasks.expire_offers", "schedule": 30.0},
 }
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
+AUDIO_STORAGE_ENABLED = os.getenv("AUDIO_STORAGE_ENABLED", "0") == "1"
+S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
+S3_REGION = os.getenv("S3_REGION", "us-east-1")
+S3_BUCKET = os.getenv("S3_BUCKET", "allmanager-recordings")
+S3_ACCESS_KEY_ID = os.getenv("S3_ACCESS_KEY_ID", "")
+S3_SECRET_ACCESS_KEY = os.getenv("S3_SECRET_ACCESS_KEY", "")
+S3_PRESIGN_TTL_SECONDS = int(os.getenv("S3_PRESIGN_TTL_SECONDS", "300"))
+RECORDING_RETENTION_DAYS = int(os.getenv("RECORDING_RETENTION_DAYS", "30"))
+if AUDIO_STORAGE_ENABLED and "test" not in sys.argv:
+    missing_storage = [
+        name
+        for name, value in {
+            "S3_ENDPOINT_URL": S3_ENDPOINT_URL,
+            "S3_BUCKET": S3_BUCKET,
+            "S3_ACCESS_KEY_ID": S3_ACCESS_KEY_ID,
+            "S3_SECRET_ACCESS_KEY": S3_SECRET_ACCESS_KEY,
+        }.items()
+        if not value
+    ]
+    if missing_storage:
+        raise RuntimeError(
+            "Audio storage is enabled but required settings are missing: "
+            + ", ".join(missing_storage)
+        )
+if not 60 <= S3_PRESIGN_TTL_SECONDS <= 3600:
+    raise RuntimeError("S3_PRESIGN_TTL_SECONDS must be between 60 and 3600")
+if RECORDING_RETENTION_DAYS < 1:
+    raise RuntimeError("RECORDING_RETENTION_DAYS must be positive")
 
 # Share rate-limit counters across API workers when Redis is configured.
 if os.getenv("CACHE_URL"):

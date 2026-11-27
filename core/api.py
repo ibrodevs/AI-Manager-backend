@@ -1405,11 +1405,42 @@ class HealthView(APIView):
     authentication_classes = []
 
     def get(self, request):
+        return Response({"status": "ok"})
+
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+class ReadinessView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        from django.conf import settings
+        from django.core.cache import cache
         from django.db import connection
 
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT 1")
-        return Response({"status": "ok", "providersConfigured": False})
+        checks = {}
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+            checks["database"] = "ok"
+        except Exception:
+            checks["database"] = "unavailable"
+        try:
+            key = "readiness:cache"
+            cache.set(key, "ok", timeout=5)
+            checks["cache"] = "ok" if cache.get(key) == "ok" else "unavailable"
+        except Exception:
+            checks["cache"] = "unavailable"
+        ready = all(value == "ok" for value in checks.values())
+        return Response(
+            {
+                "status": "ready" if ready else "degraded",
+                "checks": checks,
+                "audioStorageEnabled": settings.AUDIO_STORAGE_ENABLED,
+                "providersConfigured": False,
+            },
+            status=200 if ready else 503,
+        )
 
 
 @extend_schema(responses=OpenApiTypes.OBJECT)

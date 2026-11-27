@@ -305,6 +305,42 @@ class Call(TenantModel):
         ]
 
 
+class CallRecording(TenantModel):
+    call = models.ForeignKey(
+        Call, on_delete=models.CASCADE, related_name="recordings"
+    )
+    channel = models.CharField(
+        max_length=16,
+        default="mixed",
+        choices=choices("mixed caller assistant operator"),
+    )
+    object_key = models.CharField(max_length=512)
+    format = models.CharField(max_length=24, default="audio/ogg")
+    duration_ms = models.PositiveBigIntegerField(default=0)
+    size_bytes = models.PositiveBigIntegerField(default=0)
+    checksum_sha256 = models.CharField(max_length=64, blank=True)
+    status = models.CharField(
+        max_length=12,
+        default="pending",
+        choices=choices("pending ready failed deleted"),
+    )
+    uploaded_at = models.DateTimeField(null=True, blank=True)
+    retention_until = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=100, blank=True)
+
+    class Meta(TenantModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "object_key"],
+                name="recording_object_company",
+            ),
+            models.UniqueConstraint(
+                fields=["company", "call", "channel"],
+                name="recording_channel_call_company",
+            ),
+        ]
+
+
 class Conversation(TenantModel):
     contact = models.ForeignKey(Contact, null=True, on_delete=models.SET_NULL)
     channel = models.CharField(
