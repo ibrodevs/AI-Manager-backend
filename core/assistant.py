@@ -120,7 +120,7 @@ UNAVAILABLE_TEXT = {
 def tenant_tx(user_id, company_id=None):
     """Short transaction with RLS context set inside it (never leaks to a pooled connection)."""
     with transaction.atomic():
-        if connection.vendor == "postgresql":
+        if connection.vendor == "postgresql" and user_id is not None:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT set_config('app.user_id', %s, true)", [str(user_id)])
         if company_id is not None:
@@ -271,7 +271,7 @@ def _tool_get_hours(ctx, conv, args, snapshot):
 
 def _create_lead_from_dialog(ctx, conv, lead_type, phone, name, service, comment, preferred_time, priority="normal"):
     existing = (
-        m.Lead.objects.filter(company_id=ctx["company_id"], source="chat", source_id=conv.pk, type=lead_type, status="new")
+        m.Lead.objects.filter(company_id=ctx["company_id"], source=_lead_source(conv), source_id=conv.pk, type=lead_type, status="new")
         .order_by("-created_at")
         .first()
     )
@@ -289,13 +289,18 @@ def _create_lead_from_dialog(ctx, conv, lead_type, phone, name, service, comment
             priority=priority,
             payload={k: v for k, v in dict(service=service, preferred_time=preferred_time, comment=comment).items() if v},
         ),
-        source="chat",
+        source=_lead_source(conv),
         source_id=conv.pk,
     )
     conv.contact = lead.contact
     conv.dialog_state = {**(conv.dialog_state or {}), "leadCreated": True}
     conv.save(update_fields=["contact", "dialog_state"])
     return {"created": True, "leadId": str(lead.pk), "leadNumber": lead.number, "title": lead.title}, lead
+
+
+def _lead_source(conv):
+    # Leads from phone calls keep the call source; the lead links back to the dialog (AI 06, TEL 23).
+    return "call" if conv.channel == "phone" else "chat"
 
 
 def _tool_create_lead(ctx, conv, args, snapshot):
@@ -416,9 +421,34 @@ def _reply_payload(conv, reply_message, turn_id, replayed=False):
 
 
 def run_turn(user, company_header, data):
+    """Cabinet chat turn for an authenticated owner or admin."""
     member, company = resolve_member(user, company_header)
     if member.role not in ["owner", "admin"]:
         raise PermissionDenied()
+    return _execute_turn(
+        company=company,
+        user_id=user.pk,
+        assignee=user,
+        rate_key=str(user.pk),
+        data=data,
+        channel="voice" if data.get("channel") == "voice" else "chat",
+    )
+
+
+def run_voice_turn(company, call_id, conversation_id, text, turn_id):
+    """Gateway turn for a live call. The caller of this function has already checked the session token
+    and the call state. There is no user: the actor is the voice service (AI 06)."""
+    return _execute_turn(
+        company=company,
+        user_id=None,
+        assignee=None,
+        rate_key=f"call:{call_id}",
+        data={"message": text, "turnId": turn_id, "conversationId": str(conversation_id)},
+        channel="voice",
+    )
+
+
+def _execute_turn(company, user_id, assignee, rate_key, data, channel):
 
     text = str(data.get("message", "")).strip()
     if not 1 <= len(text) <= 1000:
@@ -426,14 +456,13 @@ def run_turn(user, company_header, data):
     turn_id = str(data.get("turnId") or uuid.uuid4())
     if not 8 <= len(turn_id) <= 80:
         raise ValidationError({"detail": "Некорректный turnId."})
-    channel = "voice" if data.get("channel") == "voice" else "chat"
     conv_id = data.get("conversationId")
 
-    _rate_limit(user.pk)
+    _rate_limit(rate_key)
     _budget_check(company.pk)
 
     # 1. Short transaction: read, store the client message, pin versions.
-    with tenant_tx(user.pk, company.pk):
+    with tenant_tx(user_id, company.pk):
         published = m.Questionnaire.objects.filter(company=company, status="published").first()
         if not published:
             raise ValidationError("Сначала опубликуйте базу знаний.")
@@ -443,7 +472,7 @@ def run_turn(user, company_header, data):
                 raise ValidationError({"detail": "Диалог не найден."})
         else:
             conv = m.Conversation.objects.create(
-                company=company, channel="widget", external_id=f"test:{user.pk}", assignee=user
+                company=company, channel="widget", external_id=f"test:{user_id}", assignee=assignee
             )
         if conv.state not in ["ai", "draft"]:
             raise ValidationError("Диалог ведёт оператор или он закрыт.")
@@ -487,7 +516,7 @@ def run_turn(user, company_header, data):
     except LlmNotConfigured:
         raise AssistantUnavailable({"detail": UNAVAILABLE_TEXT["no_key"], "reason": "no_key"})
 
-    turn = {"turn_id": turn_id, "user_id": user.pk, "company_id": company.pk, "conversation_id": conv_pk, "snapshot": snapshot}
+    turn = {"turn_id": turn_id, "user_id": user_id, "company_id": company.pk, "conversation_id": conv_pk, "snapshot": snapshot}
     system = SYSTEM_PROMPT.format(company=company_name, tz=tz) + f"\nКанал: {'телефонный звонок' if channel == 'voice' else 'чат'}."
     base_messages = [{"role": "user" if x["author"] == "client" else "assistant", "text": x["body"]} for x in history]
     base_messages.append({"role": "user", "text": text})
@@ -527,7 +556,7 @@ def run_turn(user, company_header, data):
     _budget_add(company.pk, usage[0] + usage[1])
 
     # 3. Short transaction: confirm the dialog is still open and unchanged, then save the reply.
-    with tenant_tx(user.pk, company.pk):
+    with tenant_tx(user_id, company.pk):
         conv = m.Conversation.objects.select_for_update().get(pk=conv_pk)
         if conv.state not in ["ai", "draft"]:
             raise OperatorTookOver()
