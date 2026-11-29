@@ -1,4 +1,4 @@
-import os, sys
+import json, os, sys
 from pathlib import Path
 import dj_database_url
 from dotenv import load_dotenv
@@ -149,6 +149,7 @@ CELERY_BROKER_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 CELERY_BEAT_SCHEDULE = {
     "outbox": {"task": "core.tasks.deliver_outbox", "schedule": 5.0},
     "waitlist": {"task": "core.tasks.expire_offers", "schedule": 30.0},
+    "voice_leases": {"task": "core.tasks.expire_voice_leases", "schedule": 60.0},
 }
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 
@@ -164,6 +165,10 @@ AI_RATE_LIMIT_PER_MINUTE = int(os.getenv("AI_RATE_LIMIT_PER_MINUTE", "20"))
 AI_DAILY_TOKEN_BUDGET = int(os.getenv("AI_DAILY_TOKEN_BUDGET", "300000"))
 # Deterministic test engine: labelled `offline` in replies. Must stay 0 in production.
 AI_OFFLINE_TEST_MODE = os.getenv("AI_OFFLINE_TEST_MODE", "0") == "1"
+
+# Voice gateway service keys: {"key_id": "secret"}. Active key ids are also stored in
+# ServiceCredential, so a key can be revoked without a deploy (TEL 10).
+VOICE_SERVICE_KEYS = json.loads(os.getenv("VOICE_SERVICE_KEYS_JSON", "{}") or "{}")
 AUDIO_STORAGE_ENABLED = os.getenv("AUDIO_STORAGE_ENABLED", "0") == "1"
 S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
 S3_REGION = os.getenv("S3_REGION", "us-east-1")

@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from core import api
+from core import api, voice_views
 
 router = DefaultRouter()
 for name, (model, access, readonly) in api.RESOURCES.items():
@@ -15,6 +15,9 @@ urlpatterns = [
     path("api/v1/auth/session/", api.SessionView.as_view()),
     path("api/v1/auth/sessions/", api.SessionsView.as_view()),
     path("api/v1/assistant/turns/", api.AssistantTurnView.as_view()),
+    path("api/v1/voice/route/", voice_views.VoiceRouteView.as_view()),
+    path("api/v1/voice/calls/<uuid:call_id>/turns/", voice_views.VoiceCallTurnView.as_view()),
+    path("api/v1/voice/events/", voice_views.VoiceEventView.as_view()),
     path("api/v1/read/<str:name>/", api.ReadView.as_view()),
     path("api/v1/commands/<str:name>/", api.CommandView.as_view()),
     path("api/v1/events/", api.EventsView.as_view()),
