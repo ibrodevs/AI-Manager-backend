@@ -151,6 +151,19 @@ CELERY_BEAT_SCHEDULE = {
     "waitlist": {"task": "core.tasks.expire_offers", "schedule": 30.0},
 }
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
+
+# AI orchestration (core/assistant.py, core/llm.py). Keys stay on the server.
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+AI_PRIMARY_PROVIDER = os.getenv("AI_PRIMARY_PROVIDER", "anthropic")
+AI_FALLBACK_PROVIDER = os.getenv("AI_FALLBACK_PROVIDER", "")
+AI_MODEL = os.getenv("AI_MODEL", "claude-haiku-5-5")
+AI_LLM_TIMEOUT_S = float(os.getenv("AI_LLM_TIMEOUT_S", "12"))
+AI_MAX_TOOL_ROUNDS = int(os.getenv("AI_MAX_TOOL_ROUNDS", "4"))
+AI_MAX_OUTPUT_TOKENS = int(os.getenv("AI_MAX_OUTPUT_TOKENS", "600"))
+AI_RATE_LIMIT_PER_MINUTE = int(os.getenv("AI_RATE_LIMIT_PER_MINUTE", "20"))
+AI_DAILY_TOKEN_BUDGET = int(os.getenv("AI_DAILY_TOKEN_BUDGET", "300000"))
+# Deterministic test engine: labelled `offline` in replies. Must stay 0 in production.
+AI_OFFLINE_TEST_MODE = os.getenv("AI_OFFLINE_TEST_MODE", "0") == "1"
 AUDIO_STORAGE_ENABLED = os.getenv("AUDIO_STORAGE_ENABLED", "0") == "1"
 S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
 S3_REGION = os.getenv("S3_REGION", "us-east-1")
