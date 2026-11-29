@@ -86,6 +86,7 @@ services:
       AI_FALLBACK_PROVIDER: ${AI_FALLBACK_PROVIDER:-}
       AI_MODEL: ${AI_MODEL:-claude-haiku-5-5}
       AI_OFFLINE_TEST_MODE: ${AI_OFFLINE_TEST_MODE:-0}
+      VOICE_SERVICE_KEYS_JSON: ${VOICE_SERVICE_KEYS_JSON:-{}}
     ports:
     - 127.0.0.1:${API_BIND_PORT:-8000}:8000
     depends_on:
