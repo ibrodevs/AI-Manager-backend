@@ -423,3 +423,115 @@ def expire_stale_calls(now=None):
             finished += 1
         _set_guc("app.voice_sweeper", "off")
     return finished
+
+
+# ---- transfer to a staff member (TEL 15–18) ------------------------------------
+
+def pick_transfer_target(company, number):
+    """Target comes only from server settings: a staff member of this company with a transfer number,
+    preferring the number's branch. The model never chooses it (TEL 15)."""
+    from django.db.models import Q
+
+    qs = m.Staff.objects.filter(company=company).exclude(transfer_phone="")
+    if number is not None and number.branch_id:
+        qs = qs.filter(Q(branch_id=number.branch_id) | Q(branch__isnull=True))
+    return qs.order_by("created_at").first()
+
+
+def request_transfer(conv, call):
+    """Called by the orchestrator's transfer_to_human tool inside its own short transaction.
+    The result sent to the model carries no phone number; the gateway gets the target separately."""
+    if call is None or call.state in TERMINAL_STATES:
+        return {"status": "call_not_open"}
+    open_attempt = m.CallTransfer.objects.filter(call=call, status__in=["requested", "dialing"]).first()
+    if open_attempt is None:
+        staff = pick_transfer_target(conv.company, call.number)
+        if staff is None:
+            return {"status": "no_target"}
+        open_attempt = m.CallTransfer.objects.create(
+            company=conv.company, call=call, staff=staff, target_name=staff.name,
+            target_e164=normalize_phone(staff.transfer_phone), status="requested",
+        )
+    return {
+        "status": "transfer_requested",
+        "transfer": {
+            "transferId": str(open_attempt.pk),
+            "targetE164": open_attempt.target_e164,
+            "targetName": open_attempt.target_name,
+            "timeoutS": settings.VOICE_TRANSFER_TIMEOUT_S,
+        },
+    }
+
+
+TRANSFER_RESULTS = {"answered", "no_answer", "busy", "failed"}
+BUSY_MESSAGE = "Сейчас все заняты."
+
+
+def record_transfer_result(call, transfer_id, result, wait_ms):
+    """Saves the gateway's outcome. A callback lead is created and saved before the caller hears
+    that it exists (TEL 18). Replays return the stored outcome."""
+    from .assistant import _create_lead_from_dialog
+
+    if result not in TRANSFER_RESULTS:
+        raise ValidationError("Некорректный результат перевода.")
+    attempt = m.CallTransfer.objects.select_for_update().filter(call=call, pk=transfer_id).first()
+    if attempt is None:
+        raise VoiceError({"detail": "Перевод не найден.", "reason": "transfer_not_found"})
+    if attempt.status not in ("requested", "dialing"):
+        return {"status": attempt.status, "replayed": True, "message": "", "leadNumber": attempt.lead.number if attempt.lead else None}
+    now = timezone.now()
+    attempt.wait_ms = max(0, int(wait_ms or 0))
+    attempt.ended_at = now
+    if result == "answered":
+        attempt.status = "answered"
+        attempt.answered_at = now
+        attempt.save()
+        return {"status": "answered", "message": "", "leadNumber": None, "needsPhone": False}
+    attempt.status = result
+    conv = call.conversation
+    if conv is None:
+        conv = m.Conversation.objects.create(company=call.company, channel="phone", external_id=call.external_id or str(call.pk))
+        call.conversation = conv
+        call.save(update_fields=["conversation"])
+    if call.caller:
+        created, lead = _create_lead_from_dialog(
+            {"company_id": call.company_id}, conv, "callback", call.caller, "", "",
+            f"Перевод не удался: {result}", "", priority="urgent",
+        )
+        attempt.lead = lead
+        message = f"{BUSY_MESSAGE} Заявка №{created['leadNumber']} создана, администратор свяжется с вами."
+        needs_phone = False
+        lead_number = created["leadNumber"]
+    else:
+        message = f"{BUSY_MESSAGE} Назовите, пожалуйста, номер телефона, и администратор свяжется с вами."
+        needs_phone = True
+        lead_number = None
+    attempt.save()
+    return {"status": result, "message": message, "leadNumber": lead_number, "needsPhone": needs_phone}
+
+
+# ---- reconciliation after a gateway restart (TEL 20) ---------------------------
+
+def reconcile_open_calls(trunk_id):
+    """Open calls of one trunk. The gateway compares them with its media service and resumes or closes each one."""
+    trunk_id = str(trunk_id or "")[:80]
+    if not trunk_id:
+        raise ValidationError("Нужен trunkId.")
+    rows = []
+    with transaction.atomic():
+        _set_guc("app.voice_reconcile_trunk", trunk_id)
+        calls = m.Call.objects.select_related("number").filter(state__in=OPEN_STATES, trunk_id=trunk_id)
+        for call in calls:
+            if call.number is None:
+                continue
+            rows.append({
+                "callId": str(call.pk),
+                "companyId": str(call.company_id),
+                "externalCallId": call.external_id or "",
+                "state": call.state,
+                "lastSequence": call.last_sequence,
+                "dialed": call.number.e164,
+                "caller": call.caller,
+                "leaseExpiresAt": call.lease_expires_at.isoformat() if call.lease_expires_at else None,
+            })
+    return rows

@@ -317,6 +317,15 @@ def _tool_create_lead(ctx, conv, args, snapshot):
 
 def _tool_transfer_to_human(ctx, conv, args, snapshot):
     reason = str(args.get("reason", "") or "")[:300]
+    if conv.channel == "phone":
+        # Voice: the server chooses the staff member; the model gets only the status (TEL 15).
+        from .telephony import request_transfer
+
+        call = m.Call.objects.filter(conversation=conv).first()
+        outcome = request_transfer(conv, call)
+        if outcome.get("transfer"):
+            ctx["transfer"] = outcome["transfer"]
+        return {"status": outcome["status"]}, None
     phone_value = conv.contact.phone if conv.contact_id and conv.contact else None
     if not phone_value:
         return {"status": "needs_phone", "requested": False}, None
@@ -413,6 +422,7 @@ def _reply_payload(conv, reply_message, turn_id, replayed=False):
         "fallback": meta.get("fallback"),
         "tools": meta.get("tools", []),
         "lead": meta.get("lead"),
+        "transfer": meta.get("transfer"),
         "turnId": turn_id,
         "kbVersion": meta.get("kbVersion"),
         "promptVersion": meta.get("promptVersion"),
@@ -552,6 +562,7 @@ def _execute_turn(company, user_id, assignee, rate_key, data, channel):
         "promptVersion": PROMPT_VERSION,
         "turnId": turn_id,
         "limited": limited,
+        "transfer": turn.get("transfer"),
     }
     _budget_add(company.pk, usage[0] + usage[1])
 

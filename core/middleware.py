@@ -6,7 +6,7 @@ LONG_RUNNING_PATHS = ("/api/v1/assistant/turns/",)
 def _is_long_running(path):
     if path in LONG_RUNNING_PATHS:
         return True
-    return path.startswith("/api/v1/voice/calls/") and path.endswith("/turns/")
+    return path.startswith("/api/v1/voice/calls/") and path.endswith(("/turns/", "/transfer-result/"))
 
 
 class TenantMiddleware:

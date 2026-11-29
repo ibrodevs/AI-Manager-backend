@@ -18,6 +18,8 @@ urlpatterns = [
     path("api/v1/voice/route/", voice_views.VoiceRouteView.as_view()),
     path("api/v1/voice/calls/<uuid:call_id>/turns/", voice_views.VoiceCallTurnView.as_view()),
     path("api/v1/voice/events/", voice_views.VoiceEventView.as_view()),
+    path("api/v1/voice/calls/<uuid:call_id>/transfer-result/", voice_views.VoiceTransferResultView.as_view()),
+    path("api/v1/voice/reconcile/", voice_views.VoiceReconcileView.as_view()),
     path("api/v1/read/<str:name>/", api.ReadView.as_view()),
     path("api/v1/commands/<str:name>/", api.CommandView.as_view()),
     path("api/v1/events/", api.EventsView.as_view()),

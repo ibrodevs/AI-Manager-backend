@@ -430,6 +430,35 @@ class CallEvent(TenantModel):
         ]
 
 
+class CallTransfer(TenantModel):
+    """One handoff to a staff member (TEL 15–17). The target comes from server settings only,
+    and at most one attempt may be open per call (no extra legs, TEL 17)."""
+
+    call = models.ForeignKey(Call, on_delete=models.CASCADE, related_name="transfers")
+    staff = models.ForeignKey(Staff, null=True, blank=True, on_delete=models.SET_NULL)
+    target_name = models.CharField(max_length=100, blank=True)
+    target_e164 = models.CharField(max_length=20)
+    status = models.CharField(
+        max_length=12,
+        default="requested",
+        choices=choices("requested dialing answered no_answer busy failed"),
+    )
+    requested_at = models.DateTimeField(default=timezone.now)
+    answered_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    wait_ms = models.PositiveIntegerField(default=0)
+    lead = models.ForeignKey("Lead", null=True, blank=True, on_delete=models.SET_NULL)
+
+    class Meta(TenantModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["call"],
+                condition=models.Q(status__in=["requested", "dialing"]),
+                name="one_open_transfer_per_call",
+            )
+        ]
+
+
 class ServiceCredential(models.Model):
     """Active voice-service key ids. Secrets live in the environment, never in the database (TEL 10)."""
 

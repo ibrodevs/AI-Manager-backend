@@ -53,3 +53,39 @@ class VoiceEventView(_SignedView):
         raw = request.body
         verify_service_request(request, "POST", request.path, raw)
         return Response(apply_event(self._body_dict(request), raw))
+
+
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+class VoiceTransferResultView(_SignedView):
+    """Gateway reports how a staff leg ended. Bound to the call's session token (TEL 10)."""
+
+    def post(self, request, call_id):
+        from .telephony import authorize_session, record_transfer_result
+        from django.db import transaction
+        from .middleware import set_tenant
+
+        raw = request.body
+        verify_service_request(request, "POST", request.path, raw)
+        token = request.headers.get("X-Call-Session", "")
+        data = self._body_dict(request)
+        call = authorize_session(call_id, token)
+        with transaction.atomic():
+            set_tenant(call.company_id)
+            from . import models as m
+            locked = m.Call.objects.select_for_update().get(pk=call.pk)
+            result = record_transfer_result(
+                locked, str(data.get("transferId", "")), str(data.get("result", "")), data.get("waitMs", 0)
+            )
+        return Response(result)
+
+
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+class VoiceReconcileView(_SignedView):
+    """Open calls of one trunk, for the gateway to compare with its media service after a restart (TEL 20)."""
+
+    def post(self, request):
+        from .telephony import reconcile_open_calls
+
+        raw = request.body
+        verify_service_request(request, "POST", request.path, raw)
+        return Response({"calls": reconcile_open_calls(self._body_dict(request).get("trunkId"))})

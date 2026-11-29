@@ -190,10 +190,12 @@ services:
     image: andrius/asterisk:20
     profiles: [voice]
     restart: unless-stopped
+    # Local profile: SIP and RTP are reachable from this machine only.
+    # Public SIP/RTP exposure lives in compose.staging.yaml with its network rules.
     ports:
-    - 5060:5060/udp
-    - 5060:5060/tcp
-    - 10000-10100:10000-10100/udp
+    - 127.0.0.1:5060:5060/udp
+    - 127.0.0.1:5060:5060/tcp
+    - 127.0.0.1:10000-10100:10000-10100/udp
 volumes:
   pgdata: null
   redisdata: null

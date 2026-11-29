@@ -40,8 +40,8 @@ class GatewayClient:
             except json.JSONDecodeError:
                 return exc.code, {}
 
-    def post(self, path, payload, call_session=None):
-        raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    def send_raw(self, path, raw, call_session=None):
+        """One signed attempt. Every attempt gets a fresh timestamp and signature (TEL 11)."""
         stamp = str(int(time.time()))
         headers = {
             "Content-Type": "application/json",
@@ -51,10 +51,19 @@ class GatewayClient:
         }
         if call_session:
             headers["X-Call-Session"] = call_session
-        status, body = self.transport("POST", path, headers, raw)
+        return self.transport("POST", path, headers, raw)
+
+    def post(self, path, payload, call_session=None):
+        raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        status, body = self.send_raw(path, raw, call_session)
         if status >= 400:
             raise GatewayError(status, body)
         return body
+
+    @staticmethod
+    def canonical(payload):
+        """The exact bytes that the outbox stores and resends (same body, new signature each time)."""
+        return json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
     def route(self, trunk_id, dialed, caller, external_call_id):
         return self.post("/api/v1/voice/route/", {
@@ -65,14 +74,18 @@ class GatewayClient:
         return self.post(f"/api/v1/voice/calls/{call_id}/turns/", {"message": message, "turnId": turn_id}, call_session=session_token)
 
     def event(self, company_id, external_call_id, event_id, sequence, kind, occurred_at, payload=None, trace_id=""):
-        return self.post("/api/v1/voice/events/", {
-            "schemaVersion": 2,
-            "eventId": event_id,
-            "companyId": company_id,
-            "externalCallId": external_call_id,
-            "kind": kind,
-            "sequence": sequence,
-            "occurredAt": occurred_at,
-            "payload": payload or {},
-            "traceId": trace_id,
-        })
+        return self.post("/api/v1/voice/events/", event_payload(company_id, external_call_id, event_id, sequence, kind, occurred_at, payload, trace_id))
+
+
+def event_payload(company_id, external_call_id, event_id, sequence, kind, occurred_at, payload=None, trace_id=""):
+    return {
+        "schemaVersion": 2,
+        "eventId": event_id,
+        "companyId": company_id,
+        "externalCallId": external_call_id,
+        "kind": kind,
+        "sequence": sequence,
+        "occurredAt": occurred_at,
+        "payload": payload or {},
+        "traceId": trace_id,
+    }

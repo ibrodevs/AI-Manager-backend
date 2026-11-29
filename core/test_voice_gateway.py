@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from voice_gateway.adapters import TestSpeech
 from voice_gateway.client import GatewayClient
+from voice_gateway.outbox import Outbox
 from voice_gateway.runtime import CallRun
 
 from . import models as m
@@ -46,7 +47,7 @@ class VoiceGatewayContractTests(TestCase):
 
     def run_call(self, external, lines):
         speech = TestSpeech(lines)
-        run = CallRun(self.gateway, speech, TRUNK, DIALED, "", external)
+        run = CallRun(self.gateway, Outbox(), speech, TRUNK, DIALED, "", external)
         result = run.run()
         return run, result, speech
 

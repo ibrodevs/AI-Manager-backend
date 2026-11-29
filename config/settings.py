@@ -165,6 +165,8 @@ AI_RATE_LIMIT_PER_MINUTE = int(os.getenv("AI_RATE_LIMIT_PER_MINUTE", "20"))
 AI_DAILY_TOKEN_BUDGET = int(os.getenv("AI_DAILY_TOKEN_BUDGET", "300000"))
 # Deterministic test engine: labelled `offline` in replies. Must stay 0 in production.
 AI_OFFLINE_TEST_MODE = os.getenv("AI_OFFLINE_TEST_MODE", "0") == "1"
+# Seconds the gateway waits for a staff member to answer (TEL 17, default 20 s from the source spec).
+VOICE_TRANSFER_TIMEOUT_S = int(os.getenv("VOICE_TRANSFER_TIMEOUT_S", "20"))
 
 # Voice gateway service keys: {"key_id": "secret"}. Active key ids are also stored in
 # ServiceCredential, so a key can be revoked without a deploy (TEL 10).
