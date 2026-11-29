@@ -263,6 +263,8 @@ class Assistant(TenantModel):
 
 class PhoneNumber(TenantModel):
     e164 = models.CharField(max_length=20, unique=True)
+    # SIP trunk that delivers calls for this number (TEL 07: the trunk is checked too).
+    trunk_id = models.CharField(max_length=80, blank=True)
     branch = models.ForeignKey(Branch, null=True, on_delete=models.SET_NULL)
     kind = models.CharField(max_length=20, default="forwarding")
     receive = models.CharField(max_length=20, default="always")
@@ -296,6 +298,24 @@ class Call(TenantModel):
     turns = models.JSONField(default=list)
     tool_calls = models.JSONField(default=list)
     external_id = models.CharField(max_length=200, null=True)
+    # Telephony lifecycle (TEL 20). `state` is transport; `outcome` is the business result.
+    state = models.CharField(
+        max_length=12,
+        default="received",
+        choices=choices("received connecting active transferring ended failed"),
+    )
+    end_reason = models.CharField(max_length=40, blank=True)
+    trunk_id = models.CharField(max_length=80, blank=True)
+    connected_at = models.DateTimeField(null=True, blank=True)
+    last_sequence = models.PositiveIntegerField(default=0)
+    # Session token for gateway calls: only a hash is stored, bound to this call and company (TEL 10).
+    session_token_hash = models.CharField(max_length=64, blank=True)
+    session_expires_at = models.DateTimeField(null=True, blank=True)
+    # Lease: a live call is kept while events renew it; a dead gateway lets it expire (TEL 09, TEL 20).
+    lease_expires_at = models.DateTimeField(null=True, blank=True)
+    conversation = models.ForeignKey(
+        "Conversation", null=True, blank=True, on_delete=models.SET_NULL, related_name="calls"
+    )
 
     class Meta(TenantModel.Meta):
         constraints = [
@@ -346,7 +366,7 @@ class Conversation(TenantModel):
     channel = models.CharField(
         max_length=20,
         default="widget",
-        choices=choices("widget telegram whatsapp instagram facebook"),
+        choices=choices("widget telegram whatsapp instagram facebook phone"),
     )
     external_id = models.CharField(max_length=200, blank=True)
     state = models.CharField(
@@ -388,6 +408,36 @@ class Message(TenantModel):
                 fields=["company", "external_id"], name="message_external_company"
             )
         ]
+
+
+class CallEvent(TenantModel):
+    """Every accepted voice event is stored before the acknowledgement (TEL 12, TEL 13)."""
+
+    event_id = models.CharField(max_length=120)
+    call = models.ForeignKey(Call, null=True, blank=True, on_delete=models.CASCADE, related_name="events")
+    kind = models.CharField(max_length=40)
+    schema_version = models.PositiveIntegerField(default=2)
+    sequence = models.PositiveIntegerField()
+    occurred_at = models.DateTimeField()
+    body_sha256 = models.CharField(max_length=64)
+    payload = models.JSONField(default=dict)
+    result = models.CharField(max_length=24)
+    trace_id = models.CharField(max_length=80, blank=True)
+
+    class Meta(TenantModel.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["company", "event_id"], name="call_event_company")
+        ]
+
+
+class ServiceCredential(models.Model):
+    """Active voice-service key ids. Secrets live in the environment, never in the database (TEL 10)."""
+
+    key_id = models.CharField(max_length=80, unique=True)
+    scope = models.CharField(max_length=40, default="voice")
+    created_at = models.DateTimeField(default=timezone.now)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
 
 
 class ToolAction(TenantModel):
