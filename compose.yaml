@@ -170,6 +170,29 @@ services:
         condition: service_healthy
     stop_grace_period: 15s
     restart: unless-stopped
+  livekit:
+    image: livekit/livekit-server:v1.8.4
+    profiles: [voice]
+    restart: unless-stopped
+    command: [--config, /etc/livekit.yaml]
+    environment:
+      LIVEKIT_KEYS: '${LIVEKIT_KEYS:?Set LIVEKIT_KEYS to api-key colon api-secret}'
+    volumes:
+    - ./deploy/voice/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+    - 127.0.0.1:7880:7880
+    - 127.0.0.1:7881:7881
+    depends_on:
+      redis:
+        condition: service_healthy
+  asterisk:
+    image: andrius/asterisk:20
+    profiles: [voice]
+    restart: unless-stopped
+    ports:
+    - 5060:5060/udp
+    - 5060:5060/tcp
+    - 10000-10100:10000-10100/udp
 volumes:
   pgdata: null
   redisdata: null
