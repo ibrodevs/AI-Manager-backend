@@ -1,4 +1,5 @@
 import json, math, uuid
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from django.db import transaction
@@ -36,10 +37,26 @@ DEFAULT_PLAN = dict(
 )
 
 
+@dataclass(frozen=True)
+class ServiceContext:
+    """Trusted system actor (e.g. AI assistant). It has no user or membership and
+    never inherits the rights of a human who started the process (AI 06)."""
+
+    company: object
+    actor_name: str = "service:ai-assistant"
+    user: object = None
+    member: object = None
+    META: dict = field(default_factory=dict)
+
+
+def is_service(ctx):
+    return isinstance(ctx, ServiceContext)
+
+
 def audit(ctx, action, entity, before=None, after=None):
     m.Audit.objects.create(
         company=ctx.company,
-        actor_name=ctx.user.get_full_name() or ctx.user.email,
+        actor_name=ctx.actor_name if is_service(ctx) else (ctx.user.get_full_name() or ctx.user.email),
         action=action,
         entity=str(entity),
         before=before,
@@ -278,7 +295,8 @@ def assistant(ctx):
 
 @transaction.atomic
 def new_lead(ctx, data, source="manual", source_id=None):
-    demand(ctx, "ops")
+    if not is_service(ctx):
+        demand(ctx, "ops")
     company = m.Company.objects.select_for_update().get(pk=ctx.company.pk)
     contact = None
     if data.get("phone"):
@@ -300,7 +318,7 @@ def new_lead(ctx, data, source="manual", source_id=None):
         source=source,
         sourceId=source_id,
         contactId=str(contact.id) if contact else data.get("contactId"),
-        assigneeId=str(ctx.user.pk),
+        assigneeId=str(ctx.user.pk) if ctx.user else None,
         dueAt=(
             timezone.now()
             + timedelta(minutes=15 if data.get("priority") == "urgent" else 120)
@@ -310,15 +328,30 @@ def new_lead(ctx, data, source="manual", source_id=None):
     company.next_lead_number += 1
     company.save(update_fields=["next_lead_number"])
     m.LeadEvent.objects.create(
-        company=company, lead=lead, actor=ctx.user, action="created"
-    )
-    m.Notification.objects.create(
         company=company,
-        user=ctx.user,
-        kind="lead_new",
-        title=lead.title,
-        href=f"/app/leads?open={lead.id}",
+        lead=lead,
+        actor=ctx.user,
+        actor_kind="service" if is_service(ctx) else "user",
+        action="created",
     )
+    recipients = (
+        [ctx.user]
+        if ctx.user
+        else [
+            x.user
+            for x in m.Membership.objects.select_related("user").filter(
+                company=company, role__in=["owner", "admin", "staff"], disabled_at=None
+            )
+        ]
+    )
+    for recipient in recipients:
+        m.Notification.objects.create(
+            company=company,
+            user=recipient,
+            kind="lead_new",
+            title=lead.title,
+            href=f"/app/leads?open={lead.id}",
+        )
     # Durable queue; no fake external delivery without a configured provider.
     m.Outbox.objects.create(
         company=company,

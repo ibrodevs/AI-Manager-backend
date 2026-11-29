@@ -362,6 +362,9 @@ class Conversation(TenantModel):
     needs_human = models.BooleanField(default=False)
     tags = models.JSONField(default=list)
     dialog_state = models.JSONField(default=dict)
+    # Published knowledge and prompt versions pinned for this dialog (AI 03).
+    kb_version = models.PositiveIntegerField(null=True, blank=True)
+    prompt_version = models.PositiveIntegerField(default=1)
 
 
 class Message(TenantModel):
@@ -376,11 +379,39 @@ class Message(TenantModel):
     transcript = models.TextField(blank=True)
     status = models.CharField(max_length=12, default="queued")
     external_id = models.CharField(max_length=200, null=True)
+    # Engine, model, usage and tool trail for AI replies (AI 08, section 9.1).
+    meta = models.JSONField(default=dict, blank=True)
 
     class Meta(TenantModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["company", "external_id"], name="message_external_company"
+            )
+        ]
+
+
+class ToolAction(TenantModel):
+    """Server-side execution log of AI function calls; action_id is the idempotency key."""
+
+    conversation = models.ForeignKey(
+        Conversation, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    action_id = models.CharField(max_length=120)
+    name = models.CharField(max_length=40)
+    args = models.JSONField(default=dict)
+    args_hash = models.CharField(max_length=64)
+    status = models.CharField(max_length=10, choices=choices("ok error"))
+    result = models.JSONField(default=dict)
+    error = models.CharField(max_length=60, blank=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+    lead = models.ForeignKey(
+        "Lead", null=True, blank=True, on_delete=models.SET_NULL
+    )
+
+    class Meta(TenantModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "action_id"], name="tool_action_company"
             )
         ]
 
