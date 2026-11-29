@@ -14,6 +14,7 @@ urlpatterns = [
     path("api/v1/auth/accept-invite/", api.AcceptInvitationView.as_view()),
     path("api/v1/auth/session/", api.SessionView.as_view()),
     path("api/v1/auth/sessions/", api.SessionsView.as_view()),
+    path("api/v1/assistant/turns/", api.AssistantTurnView.as_view()),
     path("api/v1/read/<str:name>/", api.ReadView.as_view()),
     path("api/v1/commands/<str:name>/", api.CommandView.as_view()),
     path("api/v1/events/", api.EventsView.as_view()),

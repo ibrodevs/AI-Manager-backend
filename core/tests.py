@@ -291,11 +291,12 @@ class BusinessAPITests(TestCase):
         self.assertEqual(self.cmd("addToWaitlist", data).status_code, 200)
         self.assertEqual(self.cmd("addToWaitlist", data).status_code, 409)
 
-    def test_takeover_cancels_drafts_and_blocks_ai_commit(self):
+    def test_takeover_cancels_drafts_and_blocks_ai_turn(self):
         self.complete_kb()
         self.cmd("publishQuestionnaire")
-        ctx = self.cmd("assistantContext", None).data
-        conv = m.Conversation.objects.get(pk=ctx["conversationId"])
+        conv = m.Conversation.objects.create(
+            company=self.a, channel="widget", external_id="takeover-test"
+        )
         m.Message.objects.create(
             company=self.a,
             conversation=conv,
@@ -306,18 +307,13 @@ class BusinessAPITests(TestCase):
         )
         self.assertEqual(self.cmd("takeChat", str(conv.pk)).status_code, 200)
         self.assertFalse(conv.messages.filter(status="draft").exists())
-        self.assertEqual(
-            self.cmd(
-                "assistantCommit",
-                {
-                    "conversationId": str(conv.pk),
-                    "revision": ctx["revision"],
-                    "message": "test",
-                    "reply": {},
-                },
-            ).status_code,
-            400,
+        response = self.client.post(
+            "/api/v1/assistant/turns/",
+            {"conversationId": str(conv.pk), "message": "test"},
+            format="json",
         )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(conv.messages.filter(author="ai").exists())
 
     def test_chat_outside_meta_window_and_unconfigured_channel(self):
         conv = m.Conversation.objects.create(
