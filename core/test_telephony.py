@@ -123,8 +123,13 @@ class VoiceTelephonyTests(TestCase):
         self.assertEqual(refused.session_token_hash, "")
 
     def test_incomplete_knowledge_base_is_refused(self):
-        m.Questionnaire.objects.filter(company=self.a, status="published").update(completeness=60)
-        self.assertEqual(self.route(external="kb-1").json()["reason"], "kb_incomplete")
+        # Published knowledge is immutable in PostgreSQL (migration 0002), so the incomplete company is created that way.
+        c = m.Company.objects.create(name="Неполная", status="active", ai_mode="leads_only")
+        m.Moderation.objects.create(company=c, status="approved")
+        m.Subscription.objects.create(company=c, period_end=timezone.now() + timedelta(days=30), paid=True, lines_total=2)
+        fill_published(c, completeness=60)
+        m.PhoneNumber.objects.create(company=c, e164="+996555100300", trunk_id="trunk-c", lines=1)
+        self.assertEqual(self.route(dialed="+996555100300", trunk="trunk-c", external="kb-1").json()["reason"], "kb_incomplete")
 
     # --- TEL 09 lines -------------------------------------------------------------
 
