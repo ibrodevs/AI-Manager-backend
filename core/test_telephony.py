@@ -285,3 +285,14 @@ class VoiceTelephonyTests(TestCase):
             headers={"HTTP_X_CALL_SESSION": other_company_token["sessionToken"]},
         )
         self.assertEqual(response.status_code, 403)
+
+
+class BeatScheduleTests(TestCase):
+    def test_every_scheduled_task_exists(self):
+        # A beat entry without a task fails silently on every tick; catch it here.
+        import importlib
+        from django.conf import settings
+        for name, entry in settings.CELERY_BEAT_SCHEDULE.items():
+            module_name, _, func = entry["task"].rpartition(".")
+            module = importlib.import_module(module_name)
+            self.assertTrue(callable(getattr(module, func, None)), f"beat task missing: {entry['task']}")

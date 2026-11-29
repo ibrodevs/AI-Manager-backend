@@ -71,3 +71,11 @@ def deliver_outbox():
                         seconds=min(86400, 2**job.attempts * 5)
                     )
                 job.save()
+
+
+@shared_task
+def expire_voice_leases():
+    # Frees lines of calls whose gateway stopped renewing its lease (TEL 20).
+    from .telephony import expire_stale_calls
+
+    return expire_stale_calls()
