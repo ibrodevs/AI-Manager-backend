@@ -121,6 +121,28 @@ class BusinessAPITests(TestCase):
         )
         self.assertEqual(r.status_code, 400)
 
+    def test_only_owner_can_add_calendar_resource(self):
+        response = self.client.post(
+            "/api/v1/resources/", {"name": "Кабинет 1", "kind": "room"}, format="json"
+        )
+        self.assertEqual(response.status_code, 201)
+        resource_id = response.data["id"]
+        self.assertTrue(
+            any(r["id"] == resource_id for r in self.read("getCalendar").data["resources"])
+        )
+        admin = get_user_model().objects.create_user(
+            username="admin@example.com", email="admin@example.com", password="Strong-pass-9238"
+        )
+        m.Membership.objects.create(company=self.a, user=admin, role="admin")
+        for user in [admin, self.staff]:
+            self.login(user)
+            self.assertEqual(
+                self.client.post(
+                    "/api/v1/resources/", {"name": "Кабинет 2"}, format="json"
+                ).status_code,
+                403,
+            )
+
     def test_staff_only_own_and_accountant_has_no_crm(self):
         lead = m.Lead.objects.create(
             company=self.a, number=1, type="other", title="Owned", assignee=self.owner
