@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from . import models as m
-from .assistant import execute_tool
+from .assistant import _match_service, execute_tool
 from .auth import issue_session
 from .llm import LlmResult, LlmTimeout, ToolCall
 from .services import BLOCKS
@@ -95,6 +95,33 @@ class AssistantTurnTests(TestCase):
             json.loads(msgs[-1]["content"])["priceText"] + " — ok"))
         response = self.run_with([steps], "Сколько стоит замена масла?")
         self.assertIn("1 500", response.json()["text"])
+
+    def test_model_receives_company_catalog_from_published_snapshot(self):
+        published = m.Questionnaire.objects.get(company=self.a, status="published")
+        published.snapshot["fields"]["company.description"] = "Обслуживаем японские автомобили"
+        published.save(update_fields=["snapshot"])
+        seen = []
+
+        class Capture(Scripted):
+            def complete(self, system, messages, tools, max_tokens, knowledge=None):
+                seen.append(system)
+                return super().complete(system, messages, tools, max_tokens, knowledge)
+
+        response = self.run_with([Capture(text("Помогаем с обслуживанием автомобилей."))], "Чем занимаетесь?")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("Обслуживаем японские автомобили", seen[0])
+        self.assertIn("Замена масла", seen[0])
+        self.assertNotIn('"priceMin"', seen[0])
+
+    def test_unknown_repair_does_not_match_another_repair_by_one_word(self):
+        services = [{"name": "Ремонт двигателя", "synonyms": []}]
+        self.assertIsNone(_match_service(services, "Сколько стоит капитальный ремонт АКПП U760?"))
+
+    def test_model_cannot_quote_unverified_price(self):
+        response = self.run_with([Scripted(text("Капитальный ремонт стоит 99 999 сом."))], "Сколько стоит капитальный ремонт АКПП U760?")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("не могу подтвердить", response.json()["text"])
+        self.assertNotIn("99 999", response.json()["text"])
 
     # --- A09: client cannot declare a result --------------------------------
 
