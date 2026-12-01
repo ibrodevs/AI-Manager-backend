@@ -9,6 +9,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from core import models as m
+from core.auth import digest, issue_session, requires_mfa
 
 
 @override_settings(DEBUG=False)
@@ -98,3 +99,44 @@ class ProvisionDemoTests(TestCase):
             call_command("provision_demo", email=user.email, stdout=StringIO())
         self.assertFalse(m.Membership.objects.filter(user=user).exists())
         self.assertEqual(m.Company.objects.count(), 1)
+
+    def enable_password_login(self):
+        call_command("provision_demo", email=self.user.email, password_only=True, stdout=StringIO())
+
+    def test_password_only_login_with_existing_mfa_device_and_owner_access(self):
+        self.login()  # An already enrolled device does not block demo login.
+        self.enable_password_login()
+        client = APIClient()
+        response = client.post("/api/v1/auth/login/", {
+            "email": self.user.email, "password": "Demo-test-password-2026"
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn("token", response.data)
+        self.assertNotIn("mfaRequired", response.data)
+        self.assertFalse(m.AccessSession.objects.get(token_hash=digest(response.data["token"])).mfa_verified)
+        client.credentials(HTTP_AUTHORIZATION="Bearer " + response.data["token"])
+        self.assertEqual(client.get("/api/v1/auth/session/").status_code, 200)
+        response = client.post("/api/v1/commands/setField/", {
+            "args": ["company.description", "Вход без 2FA работает"]
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_demo_exception_does_not_bypass_other_ownership_or_platform_mfa(self):
+        self.enable_password_login()
+        other = m.Company.objects.create(name="Рабочая компания")
+        membership = m.Membership.objects.create(company=other, user=self.user, role="owner")
+        self.assertTrue(requires_mfa(self.user))
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION="Bearer " + issue_session(self.user))
+        self.assertEqual(client.get("/api/v1/auth/session/").status_code, 401)
+        membership.delete()
+        self.user.is_staff = True
+        self.user.save()
+        self.assertTrue(requires_mfa(self.user))
+
+    def test_password_only_option_refuses_an_unmarked_owner(self):
+        m.Audit.objects.filter(action="demo.provisioned.v1").delete()
+        with self.assertRaises(CommandError):
+            self.enable_password_login()
+        self.member.refresh_from_db()
+        self.assertNotIn("demo_password_login", self.member.permissions)

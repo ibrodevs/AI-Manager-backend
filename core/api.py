@@ -14,7 +14,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView, exception_handler as drf_exception_handler
 from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiTypes
 from . import models as m
-from .auth import cipher, digest, issue_session
+from .auth import cipher, digest, issue_session, requires_mfa
 from .middleware import set_tenant
 from .serializers import serialize, serializer_for, phone
 from . import services as s
@@ -95,7 +95,7 @@ class LoginView(APIView):
         members = m.Membership.objects.filter(user=user, disabled_at=None)
         if not members.exists():
             return Response({"detail": "Нет доступа к компании."}, status=403)
-        privileged = user.is_staff or members.filter(role="owner").exists()
+        privileged = requires_mfa(user)
         if privileged:
             device = m.MFADevice.objects.select_for_update().filter(user=user).first()
             if not device:

@@ -16,6 +16,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 def main():
     parser = argparse.ArgumentParser(description="Back up SQLite, migrate and provision an editable demo owner.")
     parser.add_argument("--email", default="demo.owner@example.com")
+    parser.add_argument("--password-only", action="store_true", help="Enable password-only demo login.")
     args = parser.parse_args()
     import django
     django.setup()
@@ -35,7 +36,7 @@ def main():
                 source.backup(target)
             print(f"SQLite backup: {backup}")
     call_command("migrate", interactive=False)
-    call_command("provision_demo", email=args.email)
+    call_command("provision_demo", email=args.email, password_only=args.password_only)
 
 
 if __name__ == "__main__":

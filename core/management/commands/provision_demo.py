@@ -25,6 +25,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--email", default="demo.owner@example.com")
+        parser.add_argument("--password-only", action="store_true",
+                            help="Allow password-only login for this provisioned demo owner.")
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -43,6 +45,8 @@ class Command(BaseCommand):
                 company_id=member.company_id, action=MARKER, actor_name=email
             ).exists():
                 raise CommandError("Account already exists and is not this demo owner. Choose another email.")
+            if options["password_only"]:
+                self.enable_password_login(member)
             self.stdout.write(f"Demo already exists. Company: {member.company_id}\nEmail: {email}\nPassword and edits retained.")
             return
 
@@ -52,6 +56,8 @@ class Command(BaseCommand):
         company = m.Company.objects.create(name="Демо: автосервис «Мотор»", sphere="autoservice")
         set_tenant(company.pk)
         member = m.Membership.objects.create(company=company, user=user, role="owner")
+        if options["password_only"]:
+            self.enable_password_login(member)
         call_command("seed_showcase", email=email, company_id=str(company.pk), apply=True, stdout=self.stdout)
         ctx = SimpleNamespace(company=company, member=member, user=user, META={})
         # The published version powers assistant tests; the next draft remains editable.
@@ -93,4 +99,13 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Demo owner ready. Company: {company.pk}\nEmail: {email}"))
         if not os.getenv("PROVISION_PASSWORD"):
             self.stdout.write(f"One-time generated password: {password}")
-        self.stdout.write("Owner TOTP enrolment is required on first login. AI and real phone lines remain off.")
+        if not options["password_only"]:
+            self.stdout.write("Owner TOTP enrolment is required on first login.")
+        self.stdout.write("AI and real phone lines remain off.")
+
+    def enable_password_login(self, member):
+        member.permissions = {**member.permissions, "demo_password_login": True}
+        member.save(update_fields=["permissions"])
+        m.Audit.objects.create(company_id=member.company_id, actor_name=member.user.email,
+                               action="demo.password_login", entity=str(member.pk))
+        self.stdout.write("Password-only login enabled for this demo owner. Existing password retained.")
