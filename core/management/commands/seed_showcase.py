@@ -104,6 +104,10 @@ class Command(BaseCommand):
             company=company, name="Азамат (демо)",
             defaults={"branch": branch, "specialties": ["диагностика", "техобслуживание"], "hours": HOURS, "languages": ["ru", "ky"]},
         )
+        m.Staff.objects.get_or_create(
+            company=company, name="Айжан (демо)",
+            defaults={"branch": branch, "specialties": ["запись", "консультация"], "hours": HOURS, "languages": ["ru", "ky"]},
+        )
         resource, _ = m.Resource.objects.get_or_create(
             company=company, name="Мастер Азамат (демо)", defaults={"branch": branch, "staff": staff}
         )
@@ -129,12 +133,24 @@ class Command(BaseCommand):
             "company.advantages": ["Запись по времени", "Напоминание о визите"],
             "branch.address": branch.address or "Бишкек, демонстрационный адрес",
             "branch.landmarks": "Демонстрационный адрес, не для посещения",
+            "branch.directions": "Ориентир вымышленный. Для реального визита уточните адрес у администратора.",
             "branch.hours": branch.hours or HOURS,
+            "branch.holidays": ["Праздничный график уточняет администратор"],
             "branch.phones": branch.phones or ["+12025550100"],
             "booking.order": "Уточнить услугу, имя, телефон и удобное время. Подтверждает администратор.",
+            "booking.min_lead_time": "За 2 часа",
             "booking.cancel": "Для отмены свяжитесь с администратором.",
+            "booking.late": "При опоздании предупредите администратора.",
+            "booking.bring": "Документы на автомобиль при наличии.",
+            "booking.reminder": "Демонстрационное напоминание о визите за день.",
             "payment.methods": ["Наличные", "Карта"],
             "payment.warranty": "Условия гарантии подтверждает администратор.",
+            "payment.refund": "Возврат рассматривает администратор по документам.",
+            "promo.text": "Демо-акций сейчас нет; актуальные предложения уточняет администратор.",
+            "objections.expensive": "Понимаю. Мастер объяснит состав работ и итоговую стоимость до начала ремонта.",
+            "objections.cheaper": "Можно сравнить состав работ и условия гарантии.",
+            "objections.think": "Конечно. Если решите записаться, подберём время.",
+            "objections.complaint": "Извините за неудобство. Передам обращение администратору.",
             "stop.never_promise": ["Точную цену до диагностики", "Гарантированный срок ремонта"],
             "stop.topics": ["Медицинские рекомендации", "Юридические советы"],
             "stop.reply": "Это уточнит администратор.",
@@ -143,16 +159,21 @@ class Command(BaseCommand):
             "handoff.how": "callback",
             "handoff.no_answer": "Оставьте контакт, и администратор свяжется с вами.",
             "style.assistant_name": "Демо-ассистент",
-            "style.greeting": "Здравствуйте! Это демонстрационный автосервис. Чем помочь?",
+            "style.greeting": "Здравствуйте! Я AI-ассистент демонстрационного автосервиса. Чем помочь?",
             "style.address": "vy",
             "style.tone": "friendly",
             "style.languages": ["ru", "ky"],
             "client.required": ["Имя", "Телефон", "Услуга", "Удобное время"],
             "client.desired": ["Марка автомобиля"],
             "client.never": ["Банковские данные", "Пароли"],
+            "client.regular": "Постоянного клиента можно узнать по номеру после подтверждения согласия.",
             "sphere.brands": ["Toyota", "Honda", "Hyundai", "Kia"],
+            "sphere.diagnostics": "Диагностика даёт предварительный результат; ремонт согласуется отдельно.",
+            "sphere.parts": "Наличие деталей уточнит мастер.",
         }
         q.fields = {**q.fields, **{k: v for k, v in fields.items() if not q.fields.get(k)}}
+        if q.fields.get("style.greeting") == "Здравствуйте! Это демонстрационный автосервис. Чем помочь?":
+            q.fields["style.greeting"] = fields["style.greeting"]
         q.save(update_fields=["fields"])
         ctx = SimpleNamespace(company=company, member=membership, user=user, META={})
         q.completeness = s.kb_state(ctx)["draft"]["completeness"]
@@ -161,14 +182,20 @@ class Command(BaseCommand):
         if not assistant.settings:
             assistant.settings = {"name": "Демо-ассистент", "mode": "leads", "greeting": fields["style.greeting"], "farewell": "Спасибо за обращение!"}
             assistant.save(update_fields=["settings"])
+        elif assistant.settings.get("greeting") == "Здравствуйте! Это демонстрационный автосервис. Чем помочь?":
+            assistant.settings = {**assistant.settings, "greeting": fields["style.greeting"]}
+            assistant.save(update_fields=["settings"])
 
         contacts = []
         for name, phone, car in PEOPLE:
             contact, _ = m.Contact.objects.get_or_create(
                 company=company, phone=phone,
-                defaults={"name": name, "channels": ["phone", "widget"],
+                defaults={"name": name, "channels": ["phone"],
                           "tags": ["демо"], "notes": f"{MARKER}: {car}; вымышленный контакт", "last_seen_at": now},
             )
+            if contact.notes.startswith(MARKER) and contact.channels != ["phone"]:
+                contact.channels = ["phone"]
+                contact.save(update_fields=["channels"])
             contacts.append(contact)
 
         lead_rows = []
@@ -198,25 +225,35 @@ class Command(BaseCommand):
             (5, -1, 14, "reschedule", "lead_created", 95, "Перенос записи"),
             (0, -2, 10, "consultation", "no_result", 110, "Вопрос о стоимости"),
             (1, -3, 15, "booking", "lead_created", 180, "Запрос на диагностику"),
+            (2, -4, 11, "consultation", "no_result", 75, "Уточнение графика"),
+            (3, -5, 12, "complaint", "no_result", 125, "Вопрос по срокам ремонта"),
         )
         for index, day, hour, kind, outcome, duration, summary in call_specs:
             ext = f"{MARKER}-call-{index}-{day}-{hour}"
-            m.Call.objects.get_or_create(
+            call, _ = m.Call.objects.get_or_create(
                 company=company, external_id=ext,
                 defaults={"contact": contacts[index], "caller": contacts[index].phone,
-                          "started_at": at(day, hour), "ended_at": at(day, hour) + timedelta(seconds=duration),
+                          "started_at": at(day, hour), "created_at": at(day, hour),
+                          "ended_at": at(day, hour) + timedelta(seconds=duration),
                           "duration_s": duration, "billed_seconds": 0, "type": kind,
                           "outcome": outcome, "summary": f"ДЕМО: {summary}. Вымышленный звонок.",
                           "flags": ["demo"], "state": "ended", "cost_minor": 0,
                           "kb_version": None},
             )
+            if call.created_at != call.started_at:
+                call.created_at = call.started_at
+                call.save(update_fields=["created_at"])
 
         conv, _ = m.Conversation.objects.get_or_create(
             company=company, external_id=f"{MARKER}-chat-1",
-            defaults={"contact": contacts[0], "channel": "widget", "state": "closed",
+            defaults={"contact": contacts[0], "channel": "widget", "state": "operator", "assignee": user,
                       "last_message_at": now - timedelta(hours=1),
                       "last_message": "Спасибо! Запишите меня на завтра. (Демо)", "tags": ["демо"]},
         )
+        if "демо" in conv.tags and conv.state == "closed":
+            conv.state = "operator"
+            conv.assignee = user
+            conv.save(update_fields=["state", "assignee"])
         for n, (direction, author, body) in enumerate((
             ("in", "client", "ДЕМО: Здравствуйте! Сколько стоит замена масла?"),
             ("out", "operator", "ДЕМО: Ориентировочно 1 500 сом. Удобно записаться на завтра?"),
@@ -228,11 +265,21 @@ class Command(BaseCommand):
                           "body": body, "status": "sent", "created_at": now - timedelta(hours=1, minutes=3-n)},
             )
 
+        for contact in contacts:
+            if contact.notes.startswith(MARKER):
+                contact.interactions_count = (
+                    m.Call.objects.filter(company=company, contact=contact).count()
+                    + m.Lead.objects.filter(company=company, contact=contact).count()
+                    + m.Conversation.objects.filter(company=company, contact=contact).count()
+                )
+                contact.save(update_fields=["interactions_count"])
+
         for n, (contact_index, service_name, day, hour, status) in enumerate((
             (0, "Замена масла", 1, 10, "booked"),
             (1, "Компьютерная диагностика", 1, 12, "booked"),
             (4, "Шиномонтаж", 2, 11, "booked"),
             (2, "Замена тормозных колодок", -1, 15, "done"),
+            (3, "Компьютерная диагностика", 0, 17, "booked"),
         )):
             note = f"{MARKER}: вымышленная запись #{n + 1}"
             m.Appointment.objects.get_or_create(
