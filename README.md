@@ -8,6 +8,8 @@ SQLite, WSGI, без Redis и постоянных фоновых задач. И
 
 Frontend находится отдельно: [ibrodevs/AI-Manager](https://github.com/ibrodevs/AI-Manager).
 
+Для показа клиенту на PythonAnywhere: [создание демо-владельца и заполненного кабинета](docs/DEMO_OWNER.md).
+
 ```bash
 ./scripts/dev.sh --demo
 ```
