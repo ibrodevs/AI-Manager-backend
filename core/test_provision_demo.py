@@ -30,9 +30,17 @@ class ProvisionDemoTests(TestCase):
         first = client.post("/api/v1/auth/login/", credentials, format="json")
         self.assertEqual(first.status_code, 200)
         self.assertTrue(first.data["mfaRequired"])
+        totp = pyotp.TOTP(first.data["setupSecret"])
+        otp = totp.now()
         second = client.post("/api/v1/auth/login/", {
-            **credentials, "otp": pyotp.TOTP(first.data["setupSecret"]).now()
+            **credentials, "otp": otp
         }, format="json")
+        # An OTP generated at the end of a 30-second interval can expire while
+        # the test client handles the request. Retry only after a real rollover.
+        if second.status_code == 400 and totp.now() != otp:
+            second = client.post("/api/v1/auth/login/", {
+                **credentials, "otp": totp.now()
+            }, format="json")
         self.assertEqual(second.status_code, 200)
         client.credentials(HTTP_AUTHORIZATION="Bearer " + second.data["token"])
         return client
