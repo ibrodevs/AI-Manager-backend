@@ -135,8 +135,11 @@ class ProvisionDemoTests(TestCase):
         self.assertTrue(requires_mfa(self.user))
 
     def test_password_only_option_refuses_an_unmarked_owner(self):
-        m.Audit.objects.filter(action="demo.provisioned.v1").delete()
+        user = get_user_model().objects.create_user(
+            username="unmarked@example.com", email="unmarked@example.com"
+        )
+        member = m.Membership.objects.create(company=self.company, user=user, role="owner")
         with self.assertRaises(CommandError):
-            self.enable_password_login()
-        self.member.refresh_from_db()
-        self.assertNotIn("demo_password_login", self.member.permissions)
+            call_command("provision_demo", email=user.email, password_only=True, stdout=StringIO())
+        member.refresh_from_db()
+        self.assertNotIn("demo_password_login", member.permissions)

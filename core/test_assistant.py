@@ -97,9 +97,10 @@ class AssistantTurnTests(TestCase):
         self.assertIn("1 500", response.json()["text"])
 
     def test_model_receives_company_catalog_from_published_snapshot(self):
-        published = m.Questionnaire.objects.get(company=self.a, status="published")
-        published.snapshot["fields"]["company.description"] = "Обслуживаем японские автомобили"
-        published.save(update_fields=["snapshot"])
+        draft = m.Questionnaire.objects.get(company=self.a, status="draft")
+        draft.fields["company.description"] = "Обслуживаем японские автомобили"
+        draft.save(update_fields=["fields"])
+        self.assertEqual(self.client.post("/api/v1/commands/publishQuestionnaire/", {"args": []}, format="json").status_code, 200)
         seen = []
 
         class Capture(Scripted):
