@@ -105,7 +105,8 @@ def rows(ctx, model):
             qs = qs.filter(assignee=ctx.user)
         if model is m.Contact:
             qs = qs.filter(
-                Q(lead__assignee=ctx.user)
+                Q(created_by=ctx.user)
+                | Q(lead__assignee=ctx.user)
                 | Q(conversation__assignee=ctx.user)
                 | Q(call__assignee=ctx.user)
             ).distinct()
@@ -125,7 +126,7 @@ def obj(ctx, model, id, lock=False):
         raise NotFound("Объект не найден.")
 
 
-def save(ctx, model, data, instance=None, readonly=()):
+def save(ctx, model, data, instance=None, readonly=(), **save_kwargs):
     s = serializer_for(model, readonly)(
         instance,
         data=data,
@@ -133,7 +134,7 @@ def save(ctx, model, data, instance=None, readonly=()):
         context={"company": ctx.company},
     )
     s.is_valid(raise_exception=True)
-    return s.save(company=ctx.company)
+    return s.save(company=ctx.company, **save_kwargs)
 
 
 def draft(company):

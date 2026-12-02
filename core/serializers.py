@@ -32,7 +32,7 @@ class DomainSerializer(serializers.ModelSerializer):
         for k, v in data.items():
             f = self.Meta.model._meta.get_field(k) if k not in ["pk"] else None
             key = k + "_id" if isinstance(f, models.ForeignKey) else k
-            if k != "company":
+            if k not in ("company", "created_by"):
                 out[camel(key)] = (
                     str(v) if isinstance(f, models.ForeignKey) and v is not None else v
                 )
@@ -146,7 +146,8 @@ def serializer_for(model, readonly=()):
         (),
         {
             "model": model,
-            "exclude": ["company"] if issubclass(model, m.TenantModel) else [],
+            "exclude": (["company", "created_by"] if model is m.Contact else
+                        ["company"] if issubclass(model, m.TenantModel) else []),
             "read_only_fields": ["id", "created_at", *readonly],
         },
     )

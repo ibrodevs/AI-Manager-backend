@@ -174,6 +174,72 @@ class BusinessAPITests(TestCase):
         self.assertEqual(m.LeadEvent.objects.filter(company=self.a).count(), 2)
         self.assertEqual(self.read("getLead", id=r.data["id"]).status_code, 200)
 
+    def test_manual_contact_creation_persists_and_preserves_staff_scope(self):
+        admin = get_user_model().objects.create_user(username="contact-admin", email="contact-admin@example.com")
+        m.Membership.objects.create(company=self.a, user=admin, role="admin")
+        for idx, actor in enumerate((self.owner, admin, self.staff)):
+            with self.subTest(actor=actor.email):
+                self.login(actor)
+                payload = {"name": "Клиент", "phone": f"+99655500010{idx}",
+                           "channels": ["phone", "telegram"]}
+                if idx != 1:
+                    payload["organization"] = "ООО Тест"
+                response = self.cmd("createContact", payload)
+                self.assertEqual(response.status_code, 200, response.data)
+                contact_id = response.data["id"]
+                record = m.Contact.objects.get(pk=contact_id)
+                self.assertEqual(record.organization, payload.get("organization", ""))
+                self.assertEqual(record.channels, payload["channels"])
+                self.assertEqual(record.created_by, actor)
+                self.assertEqual(record.company, self.a)
+                self.assertIn(contact_id, [x["id"] for x in self.read("listContacts").data])
+                self.assertEqual(self.read("getContact", id=contact_id).status_code, 200)
+                self.assertEqual(self.cmd("updateContact", contact_id, {"name": "Новое имя"}).status_code, 200)
+        self.assertEqual(self.read("getContact", id=str(self.foreign.pk)).status_code, 404)
+        self.assertEqual(self.read("getContact", id=str(m.Contact.objects.get(company=self.a, created_by=self.owner).pk)).status_code, 404)
+        self.login(self.accountant)
+        self.assertEqual(self.cmd("createContact", {"name": "No", "phone": "+996555000109"}).status_code, 403)
+
+    def test_manual_contact_validation_and_duplicate_does_not_change_existing(self):
+        valid = {"name": "Клиент", "phone": "+996555000110", "channels": ["phone"]}
+        for patch in ({"name": " "}, {"phone": "123"}, {"channels": []},
+                      {"channels": ["bad"]}, {"organization": "x" * 161}):
+            self.assertEqual(self.cmd("createContact", {**valid, **patch}).status_code, 400)
+        self.assertEqual(self.cmd("createContact", valid).status_code, 200)
+        self.assertEqual(self.cmd("createContact", {**valid, "name": "Changed"}).status_code, 400)
+        self.assertEqual(m.Contact.objects.get(company=self.a, phone=valid["phone"]).name, "Клиент")
+
+    def test_ai_activation_reports_actual_blockers_and_checks_roles(self):
+        self.a.status = "active"
+        self.a.save()
+        m.Moderation.objects.create(company=self.a, status="approved")
+        m.Questionnaire.objects.create(company=self.a, status="published", version=1, completeness=70)
+        sub = m.Subscription.objects.create(company=self.a, paid=False,
+            period_end=timezone.now() + timedelta(days=30), lines_total=1)
+        admin = get_user_model().objects.create_user(username="ai-admin", email="ai-admin@example.com")
+        m.Membership.objects.create(company=self.a, user=admin, role="admin")
+        for actor in (self.owner, admin):
+            self.login(actor)
+            response = self.cmd("setAiMode", "on")
+            self.assertEqual(response.status_code, 400, response.data)
+            self.assertIn("billing_inactive", response.data["reasons"])
+            self.assertIn("no_phone", response.data["reasons"])
+            self.assertIn("оплатить", response.data["detail"])
+            self.a.refresh_from_db()
+            self.assertEqual(self.a.ai_mode, "off")
+        sub.paid = True
+        sub.save()
+        self.assertEqual(self.cmd("setAiMode", "on").status_code, 400)
+        m.PhoneNumber.objects.create(company=self.a, e164="+996555000111", trunk_id="test-trunk")
+        self.login(self.staff)
+        self.assertEqual(self.cmd("setAiMode", "on").status_code, 403)
+        for actor in (self.owner, admin):
+            self.login(actor)
+            self.assertEqual(self.cmd("setAiMode", "on").status_code, 200)
+            self.a.refresh_from_db()
+            self.assertEqual(self.a.ai_mode, "on")
+            self.assertEqual(self.cmd("setAiMode", "off").status_code, 200)
+
     def test_phone_and_loss_validation(self):
         self.assertEqual(self.cmd("createContact", {"phone": "123"}).status_code, 400)
         lead = self.cmd(

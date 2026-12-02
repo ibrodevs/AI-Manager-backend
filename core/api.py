@@ -649,11 +649,32 @@ def command(c, name, a):
         s.demand(c, "ops")
         if name == "createContact":
             data = a[0]
-            p = phone(data["phone"])
+            try:
+                name_value = serializers.CharField(max_length=100).run_validation(data.get("name"))
+                p = phone(serializers.CharField(max_length=40).run_validation(data.get("phone")))
+                organization = serializers.CharField(max_length=160, allow_blank=True).run_validation(data.get("organization", ""))
+                channels = serializers.ListField(
+                    child=serializers.ChoiceField(choices=["phone", "telegram", "whatsapp", "instagram", "facebook", "widget"]),
+                    allow_empty=False, max_length=6,
+                ).run_validation(data.get("channels", ["phone"]))
+            except ValidationError as exc:
+                detail = exc.detail
+                if isinstance(detail, list):
+                    detail = " ".join(str(item) for item in detail)
+                else:
+                    detail = "Проверьте имя, телефон, компанию и способы связи."
+                raise ValidationError({"detail": str(detail)}) from exc
             existing = m.Contact.objects.filter(company=c.company, phone=p).first()
-            if existing and not s.rows(c, m.Contact).filter(pk=existing.pk).exists():
-                raise NotFound()
-            return serialize(existing or s.save(c, m.Contact, {**data, "phone": p}))
+            if existing:
+                if not s.rows(c, m.Contact).filter(pk=existing.pk).exists():
+                    raise NotFound("Контакт недоступен.")
+                raise ValidationError({"detail": "Контакт с таким номером уже существует."})
+            result = s.save(c, m.Contact, {
+                "name": name_value, "phone": p, "organization": organization,
+                "channels": list(dict.fromkeys(channels)),
+            }, created_by=c.user)
+            s.audit(c, "contact.create", result.pk)
+            return serialize(result)
         return serialize(s.save(c, m.Contact, a[1], s.obj(c, m.Contact, a[0])))
     if name == "mergeContacts":
         s.demand(c, "owner")
@@ -849,22 +870,36 @@ def command(c, name, a):
         mode = serializers.ChoiceField(
             choices=["on", "leads_only", "all_human", "off"]
         ).run_validation(a[0])
+        # Use the same admission rules as the voice gateway, except for the
+        # current AI mode: this command is precisely how the owner changes it.
+        from .telephony import admission_reasons
+        from django.core.cache import cache
+
+        c.company = m.Company.objects.select_for_update().get(pk=c.company.pk)
         if mode in ["on", "leads_only"]:
-            state = s.kb_state(c)
-            sub = m.Subscription.objects.filter(
-                company=c.company, paid=True, period_end__gt=timezone.now()
-            ).exists()
-            if (
-                c.company.status != "active"
-                or not sub
-                or not state["published"]
-                or state["published"]["completeness"] < 70
-            ):
-                raise ValidationError(
-                    "Реальная линия требует оплаты, модерации и опубликованной анкеты от 70%."
-                )
+            reasons, _, subscription = admission_reasons(c.company)
+            reasons = [reason for reason in reasons if reason != "ai_off"]
+            if not subscription or not subscription.lines_total:
+                reasons.append("no_paid_lines")
+            if not m.PhoneNumber.objects.filter(company=c.company, lines__gt=0).exclude(trunk_id="").exists():
+                reasons.append("no_phone")
+            messages = {
+                "company_inactive": "Компания не активирована.",
+                "moderation_pending": "Требуется одобрение модератора.",
+                "billing_inactive": "Необходимо оплатить действующий тариф.",
+                "kb_incomplete": "Опубликуйте анкету с заполнением не ниже 70%.",
+                "no_paid_lines": "На тарифе нет доступных линий.",
+                "no_phone": "Подключите телефонный номер и SIP-транк.",
+            }
+            if reasons:
+                raise ValidationError({
+                    "detail": "AI не включён: " + " ".join(messages[reason] for reason in reasons),
+                    "reasons": reasons,
+                })
         c.company.ai_mode = mode
-        c.company.save()
+        c.company.save(update_fields=["ai_mode"])
+        company_id = c.company.pk
+        transaction.on_commit(lambda: cache.delete(f"voice-admission:{company_id}"), robust=True)
         s.audit(c, "ai.mode", c.company.pk, after={"mode": mode})
         return None
     if name == "updateAssistant":
@@ -1264,7 +1299,10 @@ def make_viewset(model, access, readonly):
             return super().create(request, *args, **kwargs)
 
         def perform_create(self, serializer):
-            instance = serializer.save(company=self.request.company)
+            kwargs = {"company": self.request.company}
+            if model is m.Contact:
+                kwargs["created_by"] = self.request.user
+            instance = serializer.save(**kwargs)
             s.audit(self.request, "create", instance.pk)
 
         @transaction.atomic

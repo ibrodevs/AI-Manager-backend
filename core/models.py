@@ -93,6 +93,10 @@ class Branch(TenantModel):
 class Contact(TenantModel):
     phone = models.CharField(max_length=20, null=True, blank=True)
     name = models.CharField(max_length=100, blank=True)
+    organization = models.CharField(max_length=160, blank=True)
+    # Manual creator, not an assignable tenant or client-controlled field.
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                   editable=False, on_delete=models.SET_NULL, related_name="+")
     channels = models.JSONField(default=list)
     tags = models.JSONField(default=list)
     notes = models.TextField(blank=True)
