@@ -1,7 +1,7 @@
 import re, json
 from django.core.serializers.json import DjangoJSONEncoder
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from rest_framework import serializers
 from . import models as m
 
@@ -25,6 +25,30 @@ def phone(value):
 
 class DomainSerializer(serializers.ModelSerializer):
     """Camel case contract shared with Next.js; JSON payload keys stay untouched."""
+
+    def _save_contact(self, save):
+        try:
+            # Keep the outer request transaction usable when a concurrent
+            # insert wins the unique company/phone constraint.
+            with transaction.atomic():
+                return save()
+        except IntegrityError:
+            phone_value = self.validated_data.get("phone")
+            if phone_value and m.Contact.objects.filter(
+                company=self.context["company"], phone=phone_value
+            ).exclude(pk=self.instance.pk if self.instance else None).exists():
+                raise serializers.ValidationError({"phone": "Контакт с таким номером уже существует."})
+            raise
+
+    def create(self, validated_data):
+        if self.Meta.model is m.Contact:
+            return self._save_contact(lambda: super(DomainSerializer, self).create(validated_data))
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        if self.Meta.model is m.Contact:
+            return self._save_contact(lambda: super(DomainSerializer, self).update(instance, validated_data))
+        return super().update(instance, validated_data)
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
@@ -113,6 +137,30 @@ class DomainSerializer(serializers.ModelSerializer):
         for k in ["phone", "contact_phone", "transfer_phone", "e164"]:
             if data.get(k):
                 data[k] = phone(data[k])
+        if self.Meta.model is m.Contact:
+            if self.instance is None:
+                for key in ("name", "phone", "channels"):
+                    if not data.get(key):
+                        raise serializers.ValidationError({key: "Обязательное поле."})
+            for key in ("name", "phone"):
+                if key in data and not str(data[key] or "").strip():
+                    raise serializers.ValidationError({key: "Обязательное поле."})
+            if "name" in data:
+                data["name"] = data["name"].strip()
+            if "organization" in data:
+                data["organization"] = data["organization"].strip()
+            if "channels" in data:
+                allowed = {"phone", "telegram", "whatsapp", "instagram", "facebook", "widget"}
+                channels = data["channels"]
+                if not isinstance(channels, list) or not channels or any(
+                    not isinstance(channel, str) or channel not in allowed for channel in channels
+                ):
+                    raise serializers.ValidationError({"channels": "Выберите способ связи."})
+                data["channels"] = list(dict.fromkeys(channels))
+            if data.get("phone") and m.Contact.objects.filter(
+                company=self.context["company"], phone=data["phone"]
+            ).exclude(pk=self.instance.pk if self.instance else None).exists():
+                raise serializers.ValidationError({"phone": "Контакт с таким номером уже существует."})
         if "timezone" in data:
             try:
                 ZoneInfo(data["timezone"])

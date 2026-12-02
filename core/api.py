@@ -901,7 +901,7 @@ def command(c, name, a):
         company_id = c.company.pk
         transaction.on_commit(lambda: cache.delete(f"voice-admission:{company_id}"), robust=True)
         s.audit(c, "ai.mode", c.company.pk, after={"mode": mode})
-        return None
+        return c.company.ai_mode
     if name == "updateAssistant":
         s.demand(c, "publish")
         data = a[0]
