@@ -4,9 +4,22 @@ from unittest.mock import patch
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
+from django.core.cache import cache
 
 
 class PublicAPITests(TestCase):
+    def test_liveness_does_not_depend_on_external_providers(self):
+        response = self.client.get("/health/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+
+    def test_readiness_checks_database_and_cache(self):
+        cache.clear()
+        response = self.client.get("/ready/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ready")
+        self.assertEqual(response.json()["checks"], {"database": "ok", "cache": "ok"})
+
     def test_browser_can_preflight_authorization_and_company_header(self):
         response = self.client.options(
             "/api/v1/contacts/",

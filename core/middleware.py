@@ -1,5 +1,13 @@
 from django.db import connection, transaction
 
+LONG_RUNNING_PATHS = ("/api/v1/assistant/turns/",)
+
+
+def _is_long_running(path):
+    if path in LONG_RUNNING_PATHS:
+        return True
+    return path.startswith("/api/v1/voice/calls/") and path.endswith(("/turns/", "/transfer-result/"))
+
 
 class TenantMiddleware:
     """RLS context is transaction-local: never survives connection pooling."""
@@ -11,6 +19,10 @@ class TenantMiddleware:
         if connection.vendor != "postgresql" or not request.path.startswith(
             ("/api/", "/admin/")
         ):
+            return self.get_response(request)
+        if _is_long_running(request.path):
+            # AI turns hold no transaction across LLM/tool network calls (AI 05).
+            # The view opens short transactions and sets the tenant in each one.
             return self.get_response(request)
         with transaction.atomic():
             # Default deny. API sets company only after verified membership.

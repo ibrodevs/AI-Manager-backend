@@ -14,7 +14,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView, exception_handler as drf_exception_handler
 from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiTypes
 from . import models as m
-from .auth import cipher, digest, issue_session
+from .auth import cipher, digest, issue_session, requires_mfa
 from .middleware import set_tenant
 from .serializers import serialize, serializer_for, phone
 from . import services as s
@@ -95,7 +95,7 @@ class LoginView(APIView):
         members = m.Membership.objects.filter(user=user, disabled_at=None)
         if not members.exists():
             return Response({"detail": "Нет доступа к компании."}, status=403)
-        privileged = user.is_staff or members.filter(role="owner").exists()
+        privileged = requires_mfa(user)
         if privileged:
             device = m.MFADevice.objects.select_for_update().filter(user=user).first()
             if not device:
@@ -558,7 +558,7 @@ class CommandInput(serializers.Serializer):
     def validate_args(self, args):
         name = self.context.get("name")
         object_at = 0 if name in {
-            "assistantCommit", "createLead", "createContact", "updateAssistant",
+            "createLead", "createContact", "updateAssistant",
             "updateCompany", "inviteMember", "createAppointment", "addToWaitlist",
             "simulateClientMessage",
         } else 1 if name in {
@@ -575,6 +575,22 @@ class CommandInput(serializers.Serializer):
         ):
             raise ValidationError("Ожидается список объектов.")
         return args
+
+
+class AssistantTurnView(APIView):
+    """Typed AI turn (AI 01–02): client sends text and ids only; the server runs the model and functions."""
+
+    @extend_schema(
+        request=OpenApiTypes.OBJECT,
+        responses={200: OpenApiTypes.OBJECT, 409: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT, 503: OpenApiTypes.OBJECT},
+    )
+    def post(self, request):
+        from .assistant import run_turn
+
+        data = request.data if isinstance(request.data, dict) else {}
+        return Response(
+            run_turn(request.user, request.headers.get("X-Company-ID"), data)
+        )
 
 
 class CommandView(APIView):
@@ -602,121 +618,6 @@ class CommandView(APIView):
 
 
 def command(c, name, a):
-    if name == "assistantContext":
-        if c.member.role not in ["owner", "admin"]:
-            raise PermissionDenied()
-        published = m.Questionnaire.objects.filter(
-            company=c.company, status="published"
-        ).first()
-        if not published:
-            raise ValidationError("Сначала опубликуйте базу знаний.")
-        conv = (
-            s.obj(c, m.Conversation, a[0], True)
-            if a and a[0]
-            else m.Conversation.objects.create(
-                company=c.company,
-                channel="widget",
-                external_id=f"test:{c.user.pk}",
-                assignee=c.user,
-            )
-        )
-        if conv.state not in ["ai", "draft"]:
-            raise ValidationError("Диалог ведёт оператор или он закрыт.")
-        return dict(
-            conversationId=str(conv.pk),
-            state=conv.dialog_state,
-            snapshot={
-                **published.snapshot,
-                "services": [
-                    {**x, "staff": x.get("staffIds", [])}
-                    for x in published.snapshot.get("services", [])
-                ],
-            },
-            version=published.version,
-            revision=conv.last_message_at.isoformat(),
-        )
-    if name == "assistantCommit":
-        if c.member.role not in ["owner", "admin"]:
-            raise PermissionDenied()
-        data = a[0]
-        conv = s.obj(c, m.Conversation, data["conversationId"], True)
-        if conv.state not in ["ai", "draft"]:
-            raise ValidationError("Диалог перехвачен оператором. Ответ AI отменён.")
-        if conv.last_message_at.isoformat() != data.get("revision"):
-            raise ValidationError("Диалог уже изменился. Повторите сообщение.")
-        reply = data["reply"]
-        state = reply["state"]
-        prev = conv.dialog_state
-        text = reply["text"]
-        lead = None
-        message = serializers.CharField(min_length=1, max_length=1000).run_validation(
-            data["message"]
-        )
-        fields = state.get("fields", {})
-        requested = any(
-            t.get("name") == "create_lead" and t.get("status") == "ok"
-            for t in reply.get("toolCalls", [])
-        )
-        reason = (reply.get("handoff") or {}).get("reason") or prev.get("handoffReason")
-        if reason and not fields.get("phone"):
-            state["handoffReason"] = reason
-            text += " Оставьте номер телефона — администратор перезвонит."
-        if (
-            not prev.get("leadCreated")
-            and fields.get("phone")
-            and (requested or reason)
-        ):
-            kind = "callback" if reason else "booking"
-            lead = s.new_lead(
-                c,
-                dict(
-                    phone=fields["phone"],
-                    name=fields.get("name", ""),
-                    title=("Перезвонить" if reason else "Заявка на запись")
-                    + ": "
-                    + fields.get("service", "уточнить"),
-                    type=kind,
-                    priority="urgent" if reason else "normal",
-                    payload={k: str(v) for k, v in fields.items()},
-                ),
-                source="chat",
-                source_id=conv.pk,
-            )
-            conv.contact = lead.contact
-            state["leadCreated"] = True
-            state.pop("handoffReason", None)
-            text = f"Готово, заявка №{lead.number} создана. Администратор свяжется с вами и подтвердит время."
-        m.Message.objects.create(
-            company=c.company,
-            conversation=conv,
-            direction="in",
-            author="client",
-            body=message,
-            status="delivered",
-        )
-        m.Message.objects.create(
-            company=c.company,
-            conversation=conv,
-            direction="out",
-            author="ai",
-            body=text,
-            status="sent",
-        )
-        conv.dialog_state = state
-        conv.last_message = text
-        conv.last_message_at = timezone.now()
-        conv.save()
-        return dict(
-            conversationId=str(conv.pk),
-            text=text,
-            engine="offline",
-            fallback="no_key",
-            tools=[x["name"] for x in reply.get("toolCalls", [])],
-            lead=dict(id=str(lead.pk), number=lead.number, title=lead.title)
-            if lead
-            else None,
-            mock=False,
-        )
     if name == "createLead":
         if a[0].get("sourceCallId"):
             s.obj(c, m.Call, a[0]["sourceCallId"])
@@ -748,11 +649,32 @@ def command(c, name, a):
         s.demand(c, "ops")
         if name == "createContact":
             data = a[0]
-            p = phone(data["phone"])
+            try:
+                name_value = serializers.CharField(max_length=100).run_validation(data.get("name"))
+                p = phone(serializers.CharField(max_length=40).run_validation(data.get("phone")))
+                organization = serializers.CharField(max_length=160, allow_blank=True).run_validation(data.get("organization", ""))
+                channels = serializers.ListField(
+                    child=serializers.ChoiceField(choices=["phone", "telegram", "whatsapp", "instagram", "facebook", "widget"]),
+                    allow_empty=False, max_length=6,
+                ).run_validation(data.get("channels", ["phone"]))
+            except ValidationError as exc:
+                detail = exc.detail
+                if isinstance(detail, list):
+                    detail = " ".join(str(item) for item in detail)
+                else:
+                    detail = "Проверьте имя, телефон, компанию и способы связи."
+                raise ValidationError({"detail": str(detail)}) from exc
             existing = m.Contact.objects.filter(company=c.company, phone=p).first()
-            if existing and not s.rows(c, m.Contact).filter(pk=existing.pk).exists():
-                raise NotFound()
-            return serialize(existing or s.save(c, m.Contact, {**data, "phone": p}))
+            if existing:
+                if not s.rows(c, m.Contact).filter(pk=existing.pk).exists():
+                    raise NotFound("Контакт недоступен.")
+                raise ValidationError({"detail": "Контакт с таким номером уже существует."})
+            result = s.save(c, m.Contact, {
+                "name": name_value, "phone": p, "organization": organization,
+                "channels": list(dict.fromkeys(channels)),
+            }, created_by=c.user)
+            s.audit(c, "contact.create", result.pk)
+            return serialize(result)
         return serialize(s.save(c, m.Contact, a[1], s.obj(c, m.Contact, a[0])))
     if name == "mergeContacts":
         s.demand(c, "owner")
@@ -948,24 +870,38 @@ def command(c, name, a):
         mode = serializers.ChoiceField(
             choices=["on", "leads_only", "all_human", "off"]
         ).run_validation(a[0])
+        # Use the same admission rules as the voice gateway, except for the
+        # current AI mode: this command is precisely how the owner changes it.
+        from .telephony import admission_reasons
+        from django.core.cache import cache
+
+        c.company = m.Company.objects.select_for_update().get(pk=c.company.pk)
         if mode in ["on", "leads_only"]:
-            state = s.kb_state(c)
-            sub = m.Subscription.objects.filter(
-                company=c.company, paid=True, period_end__gt=timezone.now()
-            ).exists()
-            if (
-                c.company.status != "active"
-                or not sub
-                or not state["published"]
-                or state["published"]["completeness"] < 70
-            ):
-                raise ValidationError(
-                    "Реальная линия требует оплаты, модерации и опубликованной анкеты от 70%."
-                )
+            reasons, _, subscription = admission_reasons(c.company)
+            reasons = [reason for reason in reasons if reason != "ai_off"]
+            if not subscription or not subscription.lines_total:
+                reasons.append("no_paid_lines")
+            if not m.PhoneNumber.objects.filter(company=c.company, lines__gt=0).exclude(trunk_id="").exists():
+                reasons.append("no_phone")
+            messages = {
+                "company_inactive": "Компания не активирована.",
+                "moderation_pending": "Требуется одобрение модератора.",
+                "billing_inactive": "Необходимо оплатить действующий тариф.",
+                "kb_incomplete": "Опубликуйте анкету с заполнением не ниже 70%.",
+                "no_paid_lines": "На тарифе нет доступных линий.",
+                "no_phone": "Подключите телефонный номер и SIP-транк.",
+            }
+            if reasons:
+                raise ValidationError({
+                    "detail": "AI не включён: " + " ".join(messages[reason] for reason in reasons),
+                    "reasons": reasons,
+                })
         c.company.ai_mode = mode
-        c.company.save()
+        c.company.save(update_fields=["ai_mode"])
+        company_id = c.company.pk
+        transaction.on_commit(lambda: cache.delete(f"voice-admission:{company_id}"), robust=True)
         s.audit(c, "ai.mode", c.company.pk, after={"mode": mode})
-        return None
+        return c.company.ai_mode
     if name == "updateAssistant":
         s.demand(c, "publish")
         data = a[0]
@@ -1363,7 +1299,10 @@ def make_viewset(model, access, readonly):
             return super().create(request, *args, **kwargs)
 
         def perform_create(self, serializer):
-            instance = serializer.save(company=self.request.company)
+            kwargs = {"company": self.request.company}
+            if model is m.Contact:
+                kwargs["created_by"] = self.request.user
+            instance = serializer.save(**kwargs)
             s.audit(self.request, "create", instance.pk)
 
         @transaction.atomic
@@ -1405,11 +1344,42 @@ class HealthView(APIView):
     authentication_classes = []
 
     def get(self, request):
+        return Response({"status": "ok"})
+
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+class ReadinessView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        from django.conf import settings
+        from django.core.cache import cache
         from django.db import connection
 
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT 1")
-        return Response({"status": "ok", "providersConfigured": False})
+        checks = {}
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+            checks["database"] = "ok"
+        except Exception:
+            checks["database"] = "unavailable"
+        try:
+            key = "readiness:cache"
+            cache.set(key, "ok", timeout=5)
+            checks["cache"] = "ok" if cache.get(key) == "ok" else "unavailable"
+        except Exception:
+            checks["cache"] = "unavailable"
+        ready = all(value == "ok" for value in checks.values())
+        return Response(
+            {
+                "status": "ready" if ready else "degraded",
+                "checks": checks,
+                "audioStorageEnabled": settings.AUDIO_STORAGE_ENABLED,
+                "providersConfigured": False,
+            },
+            status=200 if ready else 503,
+        )
 
 
 @extend_schema(responses=OpenApiTypes.OBJECT)

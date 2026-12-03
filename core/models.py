@@ -93,6 +93,10 @@ class Branch(TenantModel):
 class Contact(TenantModel):
     phone = models.CharField(max_length=20, null=True, blank=True)
     name = models.CharField(max_length=100, blank=True)
+    organization = models.CharField(max_length=160, blank=True)
+    # Manual creator, not an assignable tenant or client-controlled field.
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                   editable=False, on_delete=models.SET_NULL, related_name="+")
     channels = models.JSONField(default=list)
     tags = models.JSONField(default=list)
     notes = models.TextField(blank=True)
@@ -263,6 +267,8 @@ class Assistant(TenantModel):
 
 class PhoneNumber(TenantModel):
     e164 = models.CharField(max_length=20, unique=True)
+    # SIP trunk that delivers calls for this number (TEL 07: the trunk is checked too).
+    trunk_id = models.CharField(max_length=80, blank=True)
     branch = models.ForeignKey(Branch, null=True, on_delete=models.SET_NULL)
     kind = models.CharField(max_length=20, default="forwarding")
     receive = models.CharField(max_length=20, default="always")
@@ -296,6 +302,24 @@ class Call(TenantModel):
     turns = models.JSONField(default=list)
     tool_calls = models.JSONField(default=list)
     external_id = models.CharField(max_length=200, null=True)
+    # Telephony lifecycle (TEL 20). `state` is transport; `outcome` is the business result.
+    state = models.CharField(
+        max_length=12,
+        default="received",
+        choices=choices("received connecting active transferring ended failed"),
+    )
+    end_reason = models.CharField(max_length=40, blank=True)
+    trunk_id = models.CharField(max_length=80, blank=True)
+    connected_at = models.DateTimeField(null=True, blank=True)
+    last_sequence = models.PositiveIntegerField(default=0)
+    # Session token for gateway calls: only a hash is stored, bound to this call and company (TEL 10).
+    session_token_hash = models.CharField(max_length=64, blank=True)
+    session_expires_at = models.DateTimeField(null=True, blank=True)
+    # Lease: a live call is kept while events renew it; a dead gateway lets it expire (TEL 09, TEL 20).
+    lease_expires_at = models.DateTimeField(null=True, blank=True)
+    conversation = models.ForeignKey(
+        "Conversation", null=True, blank=True, on_delete=models.SET_NULL, related_name="calls"
+    )
 
     class Meta(TenantModel.Meta):
         constraints = [
@@ -305,12 +329,48 @@ class Call(TenantModel):
         ]
 
 
+class CallRecording(TenantModel):
+    call = models.ForeignKey(
+        Call, on_delete=models.CASCADE, related_name="recordings"
+    )
+    channel = models.CharField(
+        max_length=16,
+        default="mixed",
+        choices=choices("mixed caller assistant operator"),
+    )
+    object_key = models.CharField(max_length=512)
+    format = models.CharField(max_length=24, default="audio/ogg")
+    duration_ms = models.PositiveBigIntegerField(default=0)
+    size_bytes = models.PositiveBigIntegerField(default=0)
+    checksum_sha256 = models.CharField(max_length=64, blank=True)
+    status = models.CharField(
+        max_length=12,
+        default="pending",
+        choices=choices("pending ready failed deleted"),
+    )
+    uploaded_at = models.DateTimeField(null=True, blank=True)
+    retention_until = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=100, blank=True)
+
+    class Meta(TenantModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "object_key"],
+                name="recording_object_company",
+            ),
+            models.UniqueConstraint(
+                fields=["company", "call", "channel"],
+                name="recording_channel_call_company",
+            ),
+        ]
+
+
 class Conversation(TenantModel):
     contact = models.ForeignKey(Contact, null=True, on_delete=models.SET_NULL)
     channel = models.CharField(
         max_length=20,
         default="widget",
-        choices=choices("widget telegram whatsapp instagram facebook"),
+        choices=choices("widget telegram whatsapp instagram facebook phone"),
     )
     external_id = models.CharField(max_length=200, blank=True)
     state = models.CharField(
@@ -326,6 +386,9 @@ class Conversation(TenantModel):
     needs_human = models.BooleanField(default=False)
     tags = models.JSONField(default=list)
     dialog_state = models.JSONField(default=dict)
+    # Published knowledge and prompt versions pinned for this dialog (AI 03).
+    kb_version = models.PositiveIntegerField(null=True, blank=True)
+    prompt_version = models.PositiveIntegerField(default=1)
 
 
 class Message(TenantModel):
@@ -340,11 +403,98 @@ class Message(TenantModel):
     transcript = models.TextField(blank=True)
     status = models.CharField(max_length=12, default="queued")
     external_id = models.CharField(max_length=200, null=True)
+    # Engine, model, usage and tool trail for AI replies (AI 08, section 9.1).
+    meta = models.JSONField(default=dict, blank=True)
 
     class Meta(TenantModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["company", "external_id"], name="message_external_company"
+            )
+        ]
+
+
+class CallEvent(TenantModel):
+    """Every accepted voice event is stored before the acknowledgement (TEL 12, TEL 13)."""
+
+    event_id = models.CharField(max_length=120)
+    call = models.ForeignKey(Call, null=True, blank=True, on_delete=models.CASCADE, related_name="events")
+    kind = models.CharField(max_length=40)
+    schema_version = models.PositiveIntegerField(default=2)
+    sequence = models.PositiveIntegerField()
+    occurred_at = models.DateTimeField()
+    body_sha256 = models.CharField(max_length=64)
+    payload = models.JSONField(default=dict)
+    result = models.CharField(max_length=24)
+    trace_id = models.CharField(max_length=80, blank=True)
+
+    class Meta(TenantModel.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["company", "event_id"], name="call_event_company")
+        ]
+
+
+class CallTransfer(TenantModel):
+    """One handoff to a staff member (TEL 15–17). The target comes from server settings only,
+    and at most one attempt may be open per call (no extra legs, TEL 17)."""
+
+    call = models.ForeignKey(Call, on_delete=models.CASCADE, related_name="transfers")
+    staff = models.ForeignKey(Staff, null=True, blank=True, on_delete=models.SET_NULL)
+    target_name = models.CharField(max_length=100, blank=True)
+    target_e164 = models.CharField(max_length=20)
+    status = models.CharField(
+        max_length=12,
+        default="requested",
+        choices=choices("requested dialing answered no_answer busy failed"),
+    )
+    requested_at = models.DateTimeField(default=timezone.now)
+    answered_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    wait_ms = models.PositiveIntegerField(default=0)
+    lead = models.ForeignKey("Lead", null=True, blank=True, on_delete=models.SET_NULL)
+
+    class Meta(TenantModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["call"],
+                condition=models.Q(status__in=["requested", "dialing"]),
+                name="one_open_transfer_per_call",
+            )
+        ]
+
+
+class ServiceCredential(models.Model):
+    """Active voice-service key ids. Secrets live in the environment, never in the database (TEL 10)."""
+
+    key_id = models.CharField(max_length=80, unique=True)
+    scope = models.CharField(max_length=40, default="voice")
+    created_at = models.DateTimeField(default=timezone.now)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+
+class ToolAction(TenantModel):
+    """Server-side execution log of AI function calls; action_id is the idempotency key."""
+
+    conversation = models.ForeignKey(
+        Conversation, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    action_id = models.CharField(max_length=120)
+    name = models.CharField(max_length=40)
+    args = models.JSONField(default=dict)
+    args_hash = models.CharField(max_length=64)
+    status = models.CharField(max_length=10, choices=choices("ok error"))
+    result = models.JSONField(default=dict)
+    error = models.CharField(max_length=60, blank=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+    lead = models.ForeignKey(
+        "Lead", null=True, blank=True, on_delete=models.SET_NULL
+    )
+
+    class Meta(TenantModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "action_id"], name="tool_action_company"
             )
         ]
 

@@ -1,10 +1,12 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: allmanager
-      POSTGRES_USER: allmanager_migrator
+      POSTGRES_USER: allmanager_bootstrap
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      DATABASE_MIGRATOR_PASSWORD: ${DATABASE_MIGRATOR_PASSWORD:?Set DATABASE_MIGRATOR_PASSWORD}
       DATABASE_RUNTIME_PASSWORD: ${DATABASE_RUNTIME_PASSWORD:?Set DATABASE_RUNTIME_PASSWORD}
       DATABASE_WORKER_PASSWORD: ${DATABASE_WORKER_PASSWORD:?Set DATABASE_WORKER_PASSWORD}
     volumes:
@@ -13,25 +15,46 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - pg_isready -U allmanager_migrator -d allmanager
+      - pg_isready -U allmanager_bootstrap -d allmanager
       interval: 5s
       timeout: 3s
       retries: 20
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     command:
     - redis-server
     - --appendonly
     - 'yes'
     volumes:
     - redisdata:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.47
+    restart: unless-stopped
+    command: [mini, -dir=/data, -ip=seaweedfs, -ip.bind=0.0.0.0]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET:-allmanager-recordings}
+    volumes:
+    - seaweeddata:/data
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://localhost:9333/cluster/status]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   migrate:
     build:
       context: .
       dockerfile: Dockerfile
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY}
-      DATABASE_URL: postgresql://allmanager_migrator:${POSTGRES_PASSWORD}@db:5432/allmanager
+      DATABASE_URL: postgresql://allmanager_migrator:${DATABASE_MIGRATOR_PASSWORD}@db:5432/allmanager
     command:
     - python
     - manage.py
@@ -50,13 +73,36 @@ services:
       DATABASE_URL: postgresql://allmanager_runtime:${DATABASE_RUNTIME_PASSWORD}@db:5432/allmanager
       REDIS_URL: redis://redis:6379/0
       CACHE_URL: redis://redis:6379/1
+      AUDIO_STORAGE_ENABLED: '1'
+      S3_ENDPOINT_URL: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-allmanager-recordings}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      S3_PRESIGN_TTL_SECONDS: ${S3_PRESIGN_TTL_SECONDS:-300}
+      RECORDING_RETENTION_DAYS: ${RECORDING_RETENTION_DAYS:-30}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_PRIMARY_PROVIDER: ${AI_PRIMARY_PROVIDER:-anthropic}
+      AI_FALLBACK_PROVIDER: ${AI_FALLBACK_PROVIDER:-}
+      AI_MODEL: ${AI_MODEL:-claude-haiku-5-5}
+      AI_OFFLINE_TEST_MODE: ${AI_OFFLINE_TEST_MODE:-0}
+      VOICE_SERVICE_KEYS_JSON: ${VOICE_SERVICE_KEYS_JSON:-{}}
     ports:
-    - 127.0.0.1:8000:8000
+    - 127.0.0.1:${API_BIND_PORT:-8000}:8000
     depends_on:
       migrate:
         condition: service_completed_successfully
       redis:
-        condition: service_started
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
   worker:
     build:
       context: .
@@ -67,6 +113,19 @@ services:
       DATABASE_URL: postgresql://allmanager_worker:${DATABASE_WORKER_PASSWORD}@db:5432/allmanager
       REDIS_URL: redis://redis:6379/0
       CACHE_URL: redis://redis:6379/1
+      AUDIO_STORAGE_ENABLED: '1'
+      S3_ENDPOINT_URL: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-allmanager-recordings}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      S3_PRESIGN_TTL_SECONDS: ${S3_PRESIGN_TTL_SECONDS:-300}
+      RECORDING_RETENTION_DAYS: ${RECORDING_RETENTION_DAYS:-30}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_PRIMARY_PROVIDER: ${AI_PRIMARY_PROVIDER:-anthropic}
+      AI_FALLBACK_PROVIDER: ${AI_FALLBACK_PROVIDER:-}
+      AI_MODEL: ${AI_MODEL:-claude-haiku-5-5}
+      AI_OFFLINE_TEST_MODE: ${AI_OFFLINE_TEST_MODE:-0}
     command:
     - celery
     - -A
@@ -77,7 +136,17 @@ services:
       migrate:
         condition: service_completed_successfully
       redis:
-        condition: service_started
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, "celery -A config inspect ping --destination celery@$${HOSTNAME} --timeout 5 | grep -q pong"]
+      interval: 20s
+      timeout: 10s
+      retries: 6
+      start_period: 15s
+    stop_grace_period: 30s
+    restart: unless-stopped
   beat:
     build:
       context: .
@@ -99,7 +168,35 @@ services:
       migrate:
         condition: service_completed_successfully
       redis:
-        condition: service_started
+        condition: service_healthy
+    stop_grace_period: 15s
+    restart: unless-stopped
+  livekit:
+    image: livekit/livekit-server:v1.8.4
+    profiles: [voice]
+    restart: unless-stopped
+    command: [--config, /etc/livekit.yaml]
+    environment:
+      LIVEKIT_KEYS: '${LIVEKIT_KEYS:?Set LIVEKIT_KEYS to api-key colon api-secret}'
+    volumes:
+    - ./deploy/voice/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+    - 127.0.0.1:7880:7880
+    - 127.0.0.1:7881:7881
+    depends_on:
+      redis:
+        condition: service_healthy
+  asterisk:
+    image: andrius/asterisk:20
+    profiles: [voice]
+    restart: unless-stopped
+    # Local profile: SIP and RTP are reachable from this machine only.
+    # Public SIP/RTP exposure lives in compose.staging.yaml with its network rules.
+    ports:
+    - 127.0.0.1:5060:5060/udp
+    - 127.0.0.1:5060:5060/tcp
+    - 127.0.0.1:10000-10100:10000-10100/udp
 volumes:
   pgdata: null
   redisdata: null
+  seaweeddata: null

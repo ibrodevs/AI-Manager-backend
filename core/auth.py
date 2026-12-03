@@ -29,6 +29,17 @@ def issue_session(user, verified=False):
     return token
 
 
+def requires_mfa(user):
+    if user.is_staff or user.is_superuser:
+        return True
+    # Only the provisioning command grants this exception to an isolated demo
+    # owner. Ownership in any other company still requires MFA for the account.
+    return any(
+        member.permissions.get("demo_password_login") is not True
+        for member in Membership.objects.filter(user=user, role="owner", disabled_at=None)
+    )
+
+
 class BearerAuthentication(BaseAuthentication):
     def authenticate_header(self, request):
         return "Bearer"
@@ -55,12 +66,7 @@ class BearerAuthentication(BaseAuthentication):
                 cursor.execute(
                     "SELECT set_config('app.user_id', %s, true)", [str(session.user_id)]
                 )
-        privileged = (
-            session.user.is_staff
-            or Membership.objects.filter(
-                user=session.user, role="owner", disabled_at=None
-            ).exists()
-        )
+        privileged = requires_mfa(session.user)
         if privileged and not session.mfa_verified:
             raise AuthenticationFailed("Требуется двухфакторная аутентификация.")
         return session.user, session

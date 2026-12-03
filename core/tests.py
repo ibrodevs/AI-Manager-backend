@@ -121,6 +121,28 @@ class BusinessAPITests(TestCase):
         )
         self.assertEqual(r.status_code, 400)
 
+    def test_only_owner_can_add_calendar_resource(self):
+        response = self.client.post(
+            "/api/v1/resources/", {"name": "Кабинет 1", "kind": "room"}, format="json"
+        )
+        self.assertEqual(response.status_code, 201)
+        resource_id = response.data["id"]
+        self.assertTrue(
+            any(r["id"] == resource_id for r in self.read("getCalendar").data["resources"])
+        )
+        admin = get_user_model().objects.create_user(
+            username="admin@example.com", email="admin@example.com", password="Strong-pass-9238"
+        )
+        m.Membership.objects.create(company=self.a, user=admin, role="admin")
+        for user in [admin, self.staff]:
+            self.login(user)
+            self.assertEqual(
+                self.client.post(
+                    "/api/v1/resources/", {"name": "Кабинет 2"}, format="json"
+                ).status_code,
+                403,
+            )
+
     def test_staff_only_own_and_accountant_has_no_crm(self):
         lead = m.Lead.objects.create(
             company=self.a, number=1, type="other", title="Owned", assignee=self.owner
@@ -151,6 +173,104 @@ class BusinessAPITests(TestCase):
         self.assertEqual(m.Outbox.objects.filter(company=self.a).count(), 2)
         self.assertEqual(m.LeadEvent.objects.filter(company=self.a).count(), 2)
         self.assertEqual(self.read("getLead", id=r.data["id"]).status_code, 200)
+
+    def test_manual_contact_creation_persists_and_preserves_staff_scope(self):
+        admin = get_user_model().objects.create_user(username="contact-admin", email="contact-admin@example.com")
+        m.Membership.objects.create(company=self.a, user=admin, role="admin")
+        for idx, actor in enumerate((self.owner, admin, self.staff)):
+            with self.subTest(actor=actor.email):
+                self.login(actor)
+                payload = {"name": "Клиент", "phone": f"+99655500010{idx}",
+                           "channels": ["phone", "telegram"]}
+                if idx != 1:
+                    payload["organization"] = "ООО Тест"
+                response = self.cmd("createContact", payload)
+                self.assertEqual(response.status_code, 200, response.data)
+                contact_id = response.data["id"]
+                record = m.Contact.objects.get(pk=contact_id)
+                self.assertEqual(record.organization, payload.get("organization", ""))
+                self.assertEqual(record.channels, payload["channels"])
+                self.assertEqual(record.created_by, actor)
+                self.assertEqual(record.company, self.a)
+                self.assertIn(contact_id, [x["id"] for x in self.read("listContacts").data])
+                self.assertEqual(self.read("getContact", id=contact_id).status_code, 200)
+                self.assertEqual(self.cmd("updateContact", contact_id, {
+                    "name": "Новое имя", "organization": "Новая компания", "channels": ["whatsapp"]
+                }).status_code, 200)
+                self.assertEqual(m.Contact.objects.get(pk=contact_id).channels, ["whatsapp"])
+                self.assertEqual(self.read("getContact", id=contact_id).data["contact"]["organization"], "Новая компания")
+        self.assertEqual(self.read("getContact", id=str(self.foreign.pk)).status_code, 404)
+        self.assertEqual(self.read("getContact", id=str(m.Contact.objects.get(company=self.a, created_by=self.owner).pk)).status_code, 404)
+        self.login(self.accountant)
+        self.assertEqual(self.cmd("createContact", {"name": "No", "phone": "+996555000109"}).status_code, 403)
+
+    def test_manual_contact_validation_and_duplicate_does_not_change_existing(self):
+        valid = {"name": "Клиент", "phone": "+996555000110", "channels": ["phone"]}
+        for patch in ({"name": " "}, {"phone": "123"}, {"channels": []},
+                      {"channels": ["bad"]}, {"organization": "x" * 161}):
+            self.assertEqual(self.cmd("createContact", {**valid, **patch}).status_code, 400)
+        self.assertEqual(self.cmd("createContact", valid).status_code, 200)
+        self.assertEqual(self.cmd("createContact", {**valid, "name": "Changed"}).status_code, 400)
+        self.assertEqual(m.Contact.objects.get(company=self.a, phone=valid["phone"]).name, "Клиент")
+
+    def test_resource_contacts_validate_create_and_update_without_spoofing_creator(self):
+        valid = {"name": "Ресурс", "phone": "+996555000120", "channels": ["telegram"]}
+        for patch in ({"name": ""}, {"phone": ""}, {"channels": []}, {"channels": ["invalid"]}):
+            self.assertEqual(self.client.post("/api/v1/contacts/", {**valid, **patch}, format="json").status_code, 400)
+        response = self.client.post("/api/v1/contacts/", {**valid, "createdBy": str(self.staff.pk)}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        contact = m.Contact.objects.get(pk=response.data["id"])
+        self.assertEqual(contact.created_by, self.owner)
+        self.assertEqual(self.client.patch(f"/api/v1/contacts/{contact.pk}/", {
+            "organization": "  Новый клиент  ", "channels": ["phone", "phone", "telegram"]
+        }, format="json").status_code, 200)
+        contact.refresh_from_db()
+        self.assertEqual(contact.organization, "Новый клиент")
+        self.assertEqual(contact.channels, ["phone", "telegram"])
+        self.assertEqual(self.client.patch(f"/api/v1/contacts/{contact.pk}/", {"phone": "123"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/contacts/", {**valid, "phone": " +996 555 000 120 "}, format="json").status_code, 400)
+        other = self.client.post("/api/v1/contacts/", {**valid, "phone": "+996555000121"}, format="json")
+        self.assertEqual(other.status_code, 201, other.data)
+        self.assertEqual(self.client.patch(f"/api/v1/contacts/{contact.pk}/", {
+            "phone": "+996 555 000 121"
+        }, format="json").status_code, 400)
+        contact.refresh_from_db()
+        self.assertEqual(contact.phone, valid["phone"])
+        self.login(self.staff)
+        self.assertEqual(self.client.get(f"/api/v1/contacts/{contact.pk}/").status_code, 404)
+        self.assertEqual(self.client.patch(f"/api/v1/contacts/{contact.pk}/", {"name": "Нет"}, format="json").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/v1/contacts/{self.foreign.pk}/").status_code, 404)
+
+    def test_ai_activation_reports_actual_blockers_and_checks_roles(self):
+        self.a.status = "active"
+        self.a.save()
+        m.Moderation.objects.create(company=self.a, status="approved")
+        m.Questionnaire.objects.create(company=self.a, status="published", version=1, completeness=70)
+        sub = m.Subscription.objects.create(company=self.a, paid=False,
+            period_end=timezone.now() + timedelta(days=30), lines_total=1)
+        admin = get_user_model().objects.create_user(username="ai-admin", email="ai-admin@example.com")
+        m.Membership.objects.create(company=self.a, user=admin, role="admin")
+        for actor in (self.owner, admin):
+            self.login(actor)
+            response = self.cmd("setAiMode", "on")
+            self.assertEqual(response.status_code, 400, response.data)
+            self.assertIn("billing_inactive", response.data["reasons"])
+            self.assertIn("no_phone", response.data["reasons"])
+            self.assertIn("оплатить", response.data["detail"])
+            self.a.refresh_from_db()
+            self.assertEqual(self.a.ai_mode, "off")
+        sub.paid = True
+        sub.save()
+        self.assertEqual(self.cmd("setAiMode", "on").status_code, 400)
+        m.PhoneNumber.objects.create(company=self.a, e164="+996555000111", trunk_id="test-trunk")
+        self.login(self.staff)
+        self.assertEqual(self.cmd("setAiMode", "on").status_code, 403)
+        for actor in (self.owner, admin):
+            self.login(actor)
+            self.assertEqual(self.cmd("setAiMode", "on").data, "on")
+            self.a.refresh_from_db()
+            self.assertEqual(self.a.ai_mode, "on")
+            self.assertEqual(self.cmd("setAiMode", "off").data, "off")
 
     def test_phone_and_loss_validation(self):
         self.assertEqual(self.cmd("createContact", {"phone": "123"}).status_code, 400)
@@ -291,11 +411,12 @@ class BusinessAPITests(TestCase):
         self.assertEqual(self.cmd("addToWaitlist", data).status_code, 200)
         self.assertEqual(self.cmd("addToWaitlist", data).status_code, 409)
 
-    def test_takeover_cancels_drafts_and_blocks_ai_commit(self):
+    def test_takeover_cancels_drafts_and_blocks_ai_turn(self):
         self.complete_kb()
         self.cmd("publishQuestionnaire")
-        ctx = self.cmd("assistantContext", None).data
-        conv = m.Conversation.objects.get(pk=ctx["conversationId"])
+        conv = m.Conversation.objects.create(
+            company=self.a, channel="widget", external_id="takeover-test"
+        )
         m.Message.objects.create(
             company=self.a,
             conversation=conv,
@@ -306,18 +427,13 @@ class BusinessAPITests(TestCase):
         )
         self.assertEqual(self.cmd("takeChat", str(conv.pk)).status_code, 200)
         self.assertFalse(conv.messages.filter(status="draft").exists())
-        self.assertEqual(
-            self.cmd(
-                "assistantCommit",
-                {
-                    "conversationId": str(conv.pk),
-                    "revision": ctx["revision"],
-                    "message": "test",
-                    "reply": {},
-                },
-            ).status_code,
-            400,
+        response = self.client.post(
+            "/api/v1/assistant/turns/",
+            {"conversationId": str(conv.pk), "message": "test"},
+            format="json",
         )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(conv.messages.filter(author="ai").exists())
 
     def test_chat_outside_meta_window_and_unconfigured_channel(self):
         conv = m.Conversation.objects.create(

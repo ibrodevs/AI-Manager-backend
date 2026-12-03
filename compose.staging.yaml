@@ -1,0 +1,15 @@
+# Staging-only override for the voice profile. Apply with:
+#   docker compose -f compose.yaml -f compose.staging.yaml --env-file <staging.env> --profile voice up -d
+# Public exposure is allowed ONLY here and only after the network rules below are in place.
+#
+# Required network rules (provider side and host firewall):
+#   - SIP signalling UDP/TCP 5060 from the SIP trunk provider's published addresses only.
+#   - RTP UDP 10000-10100 from the same provider addresses only.
+#   - LiveKit 7880 (HTTPS via reverse proxy) and 7881 (TCP) only if clients connect directly.
+#   - PostgreSQL, Redis and SeaweedFS stay private in every profile.
+services:
+  asterisk:
+    ports: !override
+    - 5060:5060/udp
+    - 5060:5060/tcp
+    - 10000-10100:10000-10100/udp

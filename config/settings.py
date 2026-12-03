@@ -1,4 +1,4 @@
-import os, sys
+import json, os, sys
 from pathlib import Path
 import dj_database_url
 from dotenv import load_dotenv
@@ -149,8 +149,56 @@ CELERY_BROKER_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 CELERY_BEAT_SCHEDULE = {
     "outbox": {"task": "core.tasks.deliver_outbox", "schedule": 5.0},
     "waitlist": {"task": "core.tasks.expire_offers", "schedule": 30.0},
+    "voice_leases": {"task": "core.tasks.expire_voice_leases", "schedule": 60.0},
 }
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
+
+# AI orchestration (core/assistant.py, core/llm.py). Keys stay on the server.
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+AI_PRIMARY_PROVIDER = os.getenv("AI_PRIMARY_PROVIDER", "anthropic")
+AI_FALLBACK_PROVIDER = os.getenv("AI_FALLBACK_PROVIDER", "")
+AI_MODEL = os.getenv("AI_MODEL", "claude-haiku-5-5")
+AI_LLM_TIMEOUT_S = float(os.getenv("AI_LLM_TIMEOUT_S", "12"))
+AI_MAX_TOOL_ROUNDS = int(os.getenv("AI_MAX_TOOL_ROUNDS", "4"))
+AI_MAX_OUTPUT_TOKENS = int(os.getenv("AI_MAX_OUTPUT_TOKENS", "600"))
+AI_RATE_LIMIT_PER_MINUTE = int(os.getenv("AI_RATE_LIMIT_PER_MINUTE", "20"))
+AI_DAILY_TOKEN_BUDGET = int(os.getenv("AI_DAILY_TOKEN_BUDGET", "300000"))
+# Deterministic test engine: labelled `offline` in replies. Must stay 0 in production.
+AI_OFFLINE_TEST_MODE = os.getenv("AI_OFFLINE_TEST_MODE", "0") == "1"
+# Seconds the gateway waits for a staff member to answer (TEL 17, default 20 s from the source spec).
+VOICE_TRANSFER_TIMEOUT_S = int(os.getenv("VOICE_TRANSFER_TIMEOUT_S", "20"))
+
+# Voice gateway service keys: {"key_id": "secret"}. Active key ids are also stored in
+# ServiceCredential, so a key can be revoked without a deploy (TEL 10).
+VOICE_SERVICE_KEYS = json.loads(os.getenv("VOICE_SERVICE_KEYS_JSON", "{}") or "{}")
+AUDIO_STORAGE_ENABLED = os.getenv("AUDIO_STORAGE_ENABLED", "0") == "1"
+S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
+S3_REGION = os.getenv("S3_REGION", "us-east-1")
+S3_BUCKET = os.getenv("S3_BUCKET", "allmanager-recordings")
+S3_ACCESS_KEY_ID = os.getenv("S3_ACCESS_KEY_ID", "")
+S3_SECRET_ACCESS_KEY = os.getenv("S3_SECRET_ACCESS_KEY", "")
+S3_PRESIGN_TTL_SECONDS = int(os.getenv("S3_PRESIGN_TTL_SECONDS", "300"))
+RECORDING_RETENTION_DAYS = int(os.getenv("RECORDING_RETENTION_DAYS", "30"))
+if AUDIO_STORAGE_ENABLED and "test" not in sys.argv:
+    missing_storage = [
+        name
+        for name, value in {
+            "S3_ENDPOINT_URL": S3_ENDPOINT_URL,
+            "S3_BUCKET": S3_BUCKET,
+            "S3_ACCESS_KEY_ID": S3_ACCESS_KEY_ID,
+            "S3_SECRET_ACCESS_KEY": S3_SECRET_ACCESS_KEY,
+        }.items()
+        if not value
+    ]
+    if missing_storage:
+        raise RuntimeError(
+            "Audio storage is enabled but required settings are missing: "
+            + ", ".join(missing_storage)
+        )
+if not 60 <= S3_PRESIGN_TTL_SECONDS <= 3600:
+    raise RuntimeError("S3_PRESIGN_TTL_SECONDS must be between 60 and 3600")
+if RECORDING_RETENTION_DAYS < 1:
+    raise RuntimeError("RECORDING_RETENTION_DAYS must be positive")
 
 # Share rate-limit counters across API workers when Redis is configured.
 if os.getenv("CACHE_URL"):
