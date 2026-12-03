@@ -10,7 +10,7 @@ from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from core import models as m, services as s
@@ -30,6 +30,11 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        # Provisioning creates the tenant itself, so no tenant ID exists yet.
+        # Scope this operator access to the current transaction on PostgreSQL.
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.platform_admin', 'true', true)")
         email = options["email"].strip().lower()
         try:
             validate_email(email)
