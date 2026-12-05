@@ -37,6 +37,27 @@ DEFAULT_PLAN = dict(
 )
 
 
+LANGUAGE_CODES = {"ru", "ky", "kk", "en", "uz", "tg", "tr", "zh"}
+
+
+def normalize_languages(value):
+    """Read both historical comma-separated values and new JSON arrays."""
+    import re
+
+    parts = value if isinstance(value, list) else [value] if isinstance(value, str) else []
+    result = []
+    for part in parts:
+        if not isinstance(part, str):
+            continue
+        for item in re.split(r"[,;\n]+", part):
+            code = item.strip()
+            if code.lower() in LANGUAGE_CODES:
+                code = code.lower()
+            if code and code not in result:
+                result.append(code)
+    return result
+
+
 @dataclass(frozen=True)
 class ServiceContext:
     """Trusted system actor (e.g. AI assistant). It has no user or membership and
@@ -268,9 +289,11 @@ def publish(ctx, rollback=None):
                     "detail": "Заполните обязательные поля перед публикацией.",
                 }
             )
+        q.fields = {**q.fields, "style.languages": normalize_languages(q.fields.get("style.languages"))}
         q.snapshot = {
             k: state[k] for k in ["fields", "services", "staff", "faq", "branches"]
         }
+        q.snapshot["fields"] = q.fields.copy()
         q.snapshot["services"] = [x for x in state["services"] if x["active"]]
         q.snapshot["faq"] = [x for x in state["faq"] if x["active"]]
     m.Questionnaire.objects.filter(company=ctx.company, status="published").update(

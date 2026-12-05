@@ -738,6 +738,10 @@ def command(c, name, a):
         if len(json.dumps(a[1], ensure_ascii=False)) > 10000:
             raise ValidationError("Слишком длинное значение.")
         value = a[1]
+        if a[0] == "style.languages" and value not in [None, ""]:
+            if not isinstance(value, (str, list)) or (isinstance(value, list) and not all(isinstance(item, str) for item in value)):
+                raise ValidationError("Выберите языки из списка.")
+            value = s.normalize_languages(value)
         if value not in [None, ""]:
             if field["kind"] == "select" and value not in field.get("options", []):
                 raise ValidationError("Выберите значение из списка.")
@@ -768,10 +772,10 @@ def command(c, name, a):
             elif field["kind"] in ["text", "textarea"] and not isinstance(value, str):
                 raise ValidationError("Введите текст.")
         q = s.draft(c.company)
-        if a[1] in [None, ""]:
+        if value in [None, ""]:
             q.fields.pop(a[0], None)
         else:
-            q.fields[a[0]] = a[1]
+            q.fields[a[0]] = value
         q.save()
         if a[0] in [
             "branch.address",
