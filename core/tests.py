@@ -327,6 +327,27 @@ class BusinessAPITests(TestCase):
         self.assertEqual(state["draft"]["version"], 4)
         self.assertEqual(state["fields"]["company.name"], "Тест")
 
+    def test_languages_save_reload_publish_and_assistant_context(self):
+        import json
+        from .assistant import _company_context
+
+        q = self.complete_kb()
+        q.fields["style.languages"] = "ru, ky"
+        q.save(update_fields=["fields"])
+        self.assertEqual(self.cmd("setField", "style.languages", ["ru", "ky", "en"]).status_code, 200)
+        self.assertEqual(self.read("getQuestionnaire").data["fields"]["style.languages"], ["ru", "ky", "en"])
+        self.assertEqual(self.cmd("publishQuestionnaire").status_code, 200)
+        published = m.Questionnaire.objects.get(pk=q.pk)
+        self.assertEqual(published.snapshot["fields"]["style.languages"], ["ru", "ky", "en"])
+        self.assertEqual(json.loads(_company_context(published.snapshot, "Fallback"))["languages"], ["ru", "ky", "en"])
+        self.assertEqual(self.read("getQuestionnaire").data["fields"]["style.languages"], ["ru", "ky", "en"])
+
+        self.assertEqual(self.cmd("setField", "style.languages", "ru, ky").status_code, 200)
+        self.assertEqual(self.cmd("publishQuestionnaire").status_code, 200)
+        published = m.Questionnaire.objects.get(company=self.a, status="published")
+        self.assertEqual(published.snapshot["fields"]["style.languages"], ["ru", "ky"])
+        self.assertEqual(json.loads(_company_context({"fields": {"style.languages": "ru, ky"}}, "Fallback"))["languages"], ["ru", "ky"])
+
     def test_incomplete_kb_cannot_publish_and_admin_cannot_publish(self):
         self.assertEqual(self.cmd("publishQuestionnaire").status_code, 400)
         self.member.role = "admin"
