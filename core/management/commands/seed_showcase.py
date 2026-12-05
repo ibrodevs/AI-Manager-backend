@@ -16,6 +16,11 @@ from core.middleware import set_tenant
 
 MARKER = "showcase-seed-v1"
 HOURS = {day: [["09:00", "19:00"]] for day in ("mon", "tue", "wed", "thu", "fri", "sat")}
+DEMO_SALES_SCRIPT = (
+    "Уточни, какая услуга нужна и когда клиенту удобно приехать. "
+    "Предложи подходящую услугу из анкеты, ответь на вопросы и предложи оставить заявку. "
+    "Не обещай цену или свободное время без подтверждённых данных."
+)
 
 SERVICES = (
     ("Замена масла", 150000, 60),
@@ -180,7 +185,12 @@ class Command(BaseCommand):
         q.save(update_fields=["completeness"])
         assistant, _ = m.Assistant.objects.get_or_create(company=company)
         if not assistant.settings:
-            assistant.settings = {"name": "Демо-ассистент", "mode": "leads", "greeting": fields["style.greeting"], "farewell": "Спасибо за обращение!"}
+            assistant.settings = {
+                "name": "Демо-ассистент", "mode": "leads",
+                "greeting": fields["style.greeting"],
+                "farewell": "Спасибо за обращение!",
+                "salesScript": DEMO_SALES_SCRIPT,
+            }
             assistant.save(update_fields=["settings"])
         elif assistant.settings.get("greeting") == "Здравствуйте! Это демонстрационный автосервис. Чем помочь?":
             assistant.settings = {**assistant.settings, "greeting": fields["style.greeting"]}
