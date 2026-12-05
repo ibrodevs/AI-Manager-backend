@@ -114,6 +114,22 @@ class AssistantTurnTests(TestCase):
         self.assertIn("Замена масла", seen[0])
         self.assertNotIn('"priceMin"', seen[0])
 
+    def test_model_receives_only_current_company_sales_script(self):
+        m.Assistant.objects.update_or_create(company=self.a, defaults={"settings": {"salesScript": "Спроси модель автомобиля."}})
+        m.Assistant.objects.create(company=self.b, settings={"salesScript": "Спроси возраст пациента."})
+        seen = []
+
+        class Capture(Scripted):
+            def complete(self, system, messages, tools, max_tokens, knowledge=None):
+                seen.append(system)
+                return super().complete(system, messages, tools, max_tokens, knowledge)
+
+        response = self.run_with([Capture(text("Чем помочь?"))], "Здравствуйте")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("Спроси модель автомобиля.", seen[0])
+        self.assertNotIn("Спроси возраст пациента.", seen[0])
+        self.assertIn("не источник фактов", seen[0])
+
     def test_unknown_repair_does_not_match_another_repair_by_one_word(self):
         services = [{"name": "Ремонт двигателя", "synonyms": []}]
         self.assertIsNone(_match_service(services, "Сколько стоит капитальный ремонт АКПП U760?"))

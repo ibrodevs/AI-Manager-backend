@@ -908,6 +908,10 @@ def command(c, name, a):
         allowed = set(s.DEFAULT_ASSISTANT)
         if set(data) - allowed:
             raise ValidationError("Неизвестная настройка.")
+        if "salesScript" in data:
+            if not isinstance(data["salesScript"], str) or len(data["salesScript"].strip()) > 2000:
+                raise ValidationError({"salesScript": "Скрипт продаж должен быть текстом до 2000 символов."})
+            data["salesScript"] = data["salesScript"].strip()
         if "greeting" in data and not re.search(
             r"AI|ИИ|виртуальн|искусствен", data["greeting"], re.I
         ):
