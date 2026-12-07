@@ -1,7 +1,7 @@
 from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 from . import models as m
@@ -83,6 +83,7 @@ class BusinessAPITests(TestCase):
             )
         return q
 
+    @override_settings(SECURE_SSL_REDIRECT=False)
     def test_integration_catalog_never_trusts_legacy_status_and_enforces_roles(self):
         m.Integration.objects.create(company=self.a, key="telegram_notify", status="connected")
         m.Integration.objects.create(company=self.b, key="widget", status="connected")
