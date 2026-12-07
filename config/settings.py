@@ -107,7 +107,7 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_THROTTLE_RATES": {
         "anon": "30/minute",
-        "read": "600/minute",
+        "read": os.getenv("API_READ_RATE", "600/minute"),
         "write": "120/minute",
     },
     "EXCEPTION_HANDLER": "core.api.exception_handler",
