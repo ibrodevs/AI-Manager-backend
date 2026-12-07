@@ -639,7 +639,7 @@ def command(c, name, a):
             s.update_lead(c, id, a[1])
         return len(a[0])
     if name == "commentLead":
-        s.demand(c, "ops")
+        s.demand(c, "edit_ops")
         lead = s.obj(c, m.Lead, a[0])
         text = serializers.CharField(min_length=1, max_length=2000).run_validation(a[1])
         m.LeadEvent.objects.create(
@@ -647,7 +647,7 @@ def command(c, name, a):
         )
         return None
     if name in ["createContact", "updateContact"]:
-        s.demand(c, "ops")
+        s.demand(c, "edit_ops")
         if name == "createContact":
             data = a[0]
             try:
@@ -927,7 +927,9 @@ def command(c, name, a):
         s.audit(c, "assistant.update", obj.pk)
         return None
     if name == "updateCompany":
-        s.demand(c, "owner")
+        s.demand(c, "edit_ops")
+        if c.member.role == "admin" and set(a[0]) - {"name", "timezone", "currency"}:
+            raise PermissionDenied("Администратор может менять только общие сведения компании.")
         serializer = serializer_for(
             m.Company, ["ai_mode", "status", "next_lead_number"]
         )(c.company, data=a[0], partial=True, context={"company": c.company})
@@ -1292,7 +1294,7 @@ def make_viewset(model, access, readonly):
         @transaction.atomic
         def create(self, request, *args, **kwargs):
             c = context(request)
-            s.demand(c, access)
+            s.demand(c, "edit_ops" if model in [m.Lead, m.Contact] else access)
             if model is m.Call:
                 raise PermissionDenied(
                     "Звонки создаются подписанным событием телефонии."
@@ -1313,7 +1315,7 @@ def make_viewset(model, access, readonly):
         @transaction.atomic
         def partial_update(self, request, *args, **kwargs):
             c = context(request)
-            s.demand(c, access)
+            s.demand(c, "edit_ops" if model is m.Contact else access)
             if model is m.Invoice:
                 raise PermissionDenied("Счета изменяет только платформа.")
             if model is m.Lead:

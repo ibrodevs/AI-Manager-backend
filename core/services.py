@@ -90,6 +90,7 @@ def demand(ctx, action):
     role = ctx.member.role
     allowed = {
         "ops": ["owner", "admin", "staff"],
+        "edit_ops": ["owner", "admin"],
         "kb": ["owner"],
         "publish": ["owner"],
         "ai": ["owner", "admin"],
@@ -320,7 +321,7 @@ def assistant(ctx):
 @transaction.atomic
 def new_lead(ctx, data, source="manual", source_id=None):
     if not is_service(ctx):
-        demand(ctx, "ops")
+        demand(ctx, "edit_ops")
     company = m.Company.objects.select_for_update().get(pk=ctx.company.pk)
     contact = None
     if data.get("phone"):
@@ -391,12 +392,15 @@ def new_lead(ctx, data, source="manual", source_id=None):
 def update_lead(ctx, id, patch):
     demand(ctx, "ops")
     lead = obj(ctx, m.Lead, id, True)
-    if ctx.member.role == "staff" and patch.get("assigneeId") not in [
-        None,
-        str(ctx.user.pk),
-    ]:
-        raise PermissionDenied()
+    if not isinstance(patch, dict):
+        raise ValidationError("Ожидается объект изменений.")
+    if ctx.member.role == "staff":
+        if not isinstance(patch, dict) or "status" not in patch or set(patch) - {"status", "lostReason"} or ("lostReason" in patch and patch["status"] != "lost"):
+            raise PermissionDenied("Менеджер может менять только статус своей заявки.")
+        if patch["status"] == "lost" and not patch.get("lostReason"):
+            raise ValidationError({"lostReason": "Укажите причину отказа."})
     before = serialize(lead)
+    patch = patch.copy()
     if patch.get("status") in ["won", "lost"]:
         patch["closedAt"] = timezone.now().isoformat()
     lead = save(
