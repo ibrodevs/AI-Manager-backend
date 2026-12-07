@@ -83,6 +83,27 @@ class BusinessAPITests(TestCase):
             )
         return q
 
+    def test_integration_catalog_never_trusts_legacy_status_and_enforces_roles(self):
+        m.Integration.objects.create(company=self.a, key="telegram_notify", status="connected")
+        m.Integration.objects.create(company=self.b, key="widget", status="connected")
+        response = self.read("getIntegrations")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 12)
+        self.assertTrue(all(item["status"] == "not_implemented" for item in response.data))
+        self.assertNotIn("secret", str(response.data).lower())
+
+        self.member.role = "admin"
+        self.member.permissions = {}
+        self.member.save()
+        self.assertEqual(self.read("getIntegrations").status_code, 200)
+        self.assertEqual(self.read("getIntegrationLogs", id="telegram_notify").status_code, 200)
+
+        self.login(self.staff)
+        self.assertEqual(self.read("getIntegrations").status_code, 403)
+        self.assertEqual(self.read("getIntegrationLogs", id="telegram_notify").status_code, 403)
+        self.login(self.accountant)
+        self.assertEqual(self.read("getIntegrations").status_code, 403)
+
     def test_authentication_required_and_revocation(self):
         self.client.credentials()
         self.assertEqual(self.read("getCompany").status_code, 401)

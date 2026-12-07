@@ -279,6 +279,8 @@ def analytics(c, days):
 
 def read(c, name, id=None, days=30):
     if name == "getIntegrations":
+        if c.member.role not in ["owner", "admin"]:
+            raise PermissionDenied()
         keys = [
             ("telegram_notify", "channels", "1a"),
             ("telegram_channel", "channels", "1b"),
@@ -293,19 +295,16 @@ def read(c, name, id=None, days=30):
             ("webhooks", "developers", "2"),
             ("api", "developers", "3"),
         ]
-        saved = {
-            i.key: serialize(i) for i in m.Integration.objects.filter(company=c.company)
-        }
+        # There are no provider credentials, OAuth flows or connection checks for
+        # these catalogue entries yet. A stored Integration.status is not proof
+        # that a provider is connected (including old demo rows).
         return [
-            saved.get(
-                key,
-                dict(
-                    key=key,
-                    group=group,
-                    phase=phase,
-                    status="not_connected" if phase in ["1a", "1b"] else "plan_locked",
-                    errors24h=0,
-                ),
+            dict(
+                key=key,
+                group=group,
+                phase=phase,
+                status="not_implemented",
+                errors24h=0,
             )
             for key, group, phase in keys
         ]
@@ -354,6 +353,8 @@ def read(c, name, id=None, days=30):
     if name == "getApiKeys":
         return []  # Public developer API is phase 3.
     if name == "getIntegrationLogs":
+        if c.member.role not in ["owner", "admin"]:
+            raise PermissionDenied()
         return []
     if name == "getSidebarStats":
         q = s.kb_state(c) if c.member.role in ["owner", "admin"] else None
