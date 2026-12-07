@@ -50,6 +50,16 @@ class NumberSetupTests(TestCase):
         number.trunk_id = "provisioned"
         number.save(update_fields=["trunk_id"])
         self.assertEqual(self.numbers().data[0]["connectionStatus"], "pending")
+        self.assertIsNone(self.numbers().data[0]["forwardingCommand"])
+        number.forwarding_destination = "+996555888888"
+        number.forwarding_operator = "Other"
+        number.forwarding_template = "*{destination}#"
+        number.save(update_fields=["forwarding_destination", "forwarding_operator", "forwarding_template"])
+        self.assertEqual(self.numbers().data[0]["forwardingCommand"], "*+996555888888#")
+        self.assertEqual(self.cmd("updateNumber", number_id, {"forwardingTemplate": "fake"}).status_code, 400)
+        self.cmd("updateNumber", number_id, {"operator": "Unverified"})
+        self.assertIsNone(self.numbers().data[0]["forwardingCommand"])
+        self.cmd("updateNumber", number_id, {"operator": "Other"})
         Call.objects.create(company=self.company, number=number, trunk_id="provisioned", state="received", caller="+996555123456")
         self.assertEqual(self.numbers().data[0]["connectionStatus"], "verified")
         self.assertEqual(self.cmd("deleteNumber", number_id).status_code, 400)

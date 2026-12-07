@@ -269,6 +269,8 @@ class PhoneNumber(TenantModel):
     e164 = models.CharField(max_length=20, unique=True)
     operator = models.CharField(max_length=80, blank=True)
     forwarding_destination = models.CharField(max_length=20, blank=True)
+    forwarding_operator = models.CharField(max_length=80, blank=True)
+    forwarding_template = models.CharField(max_length=100, blank=True)
     # SIP trunk that delivers calls for this number (TEL 07: the trunk is checked too).
     trunk_id = models.CharField(max_length=80, blank=True)
     branch = models.ForeignKey(Branch, null=True, on_delete=models.SET_NULL)

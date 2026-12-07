@@ -299,7 +299,16 @@ def public_number(c, number):
         state__in=["received", "active", "completed"],
     ).exists())
     item.pop("trunkId", None)
-    # Destination is provisioned by telephony staff, never accepted from the web form.
+    # The template, operator confirmation and destination are provisioned by
+    # telephony staff. Company members cannot assert any of them via commands.
+    template = number.forwarding_template
+    safe_template = bool(re.fullmatch(r"[0-9*#+ ]*\{destination\}[0-9*#+ ]*", template))
+    safe_destination = bool(re.fullmatch(r"\+[1-9][0-9]{7,14}", number.forwarding_destination))
+    confirmed = bool(number.trunk_id and number.operator and
+                     number.operator == number.forwarding_operator and safe_template and safe_destination)
+    item.pop("forwardingTemplate", None)
+    item.pop("forwardingOperator", None)
+    item["forwardingCommand"] = template.replace("{destination}", number.forwarding_destination) if confirmed else None
     item.update(trunkConfigured=bool(number.trunk_id),
                 connectionStatus="verified" if verified else "pending" if number.trunk_id else "added")
     return item
@@ -980,14 +989,14 @@ def command(c, name, a):
                 m.PhoneNumber,
                 payload,
                 number,
-                readonly=["lines", "kind", "trunk_id", "forwarding_destination"],
+                readonly=["lines", "kind", "trunk_id", "forwarding_destination", "forwarding_operator", "forwarding_template"],
             )
         s.audit(c, "number.update", updated.pk)
         return public_number(c, updated)
     if name == "createNumber":
         demand_number_manager(c)
         number = s.save(c, m.PhoneNumber, number_payload(a[0], True),
-                        readonly=["lines", "kind", "trunk_id", "forwarding_destination"])
+                        readonly=["lines", "kind", "trunk_id", "forwarding_destination", "forwarding_operator", "forwarding_template"])
         s.audit(c, "number.create", number.pk)
         return public_number(c, number)
     if name == "deleteNumber":
