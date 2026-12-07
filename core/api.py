@@ -277,7 +277,39 @@ def analytics(c, days):
     )
 
 
+def demand_number_manager(c):
+    if c.member.role == "owner" or (
+        c.member.role == "admin" and c.member.permissions.get("integrations") is True
+    ):
+        return
+    raise PermissionDenied("Недостаточно прав для управления номерами.")
+
+
+def number_payload(value, creating=False):
+    allowed = {"e164", "operator", "branchId", "receive", "noAnswerSeconds"}
+    if not isinstance(value, dict) or set(value) - allowed or (creating and not value.get("e164")):
+        raise ValidationError("Допустимы только номер, филиал и режим приёма звонков.")
+    return value
+
+
+def public_number(c, number):
+    item = serialize(number)
+    verified = bool(number.trunk_id and m.Call.objects.filter(
+        company=c.company, number=number, trunk_id=number.trunk_id,
+        state__in=["received", "active", "completed"],
+    ).exists())
+    item.pop("trunkId", None)
+    # Destination is provisioned by telephony staff, never accepted from the web form.
+    item.update(trunkConfigured=bool(number.trunk_id),
+                connectionStatus="verified" if verified else "pending" if number.trunk_id else "added")
+    return item
+
+
 def read(c, name, id=None, days=30):
+    if name == "getNumbers":
+        if c.member.role not in ["owner", "admin"]:
+            raise PermissionDenied("Недостаточно прав.")
+        return [public_number(c, n) for n in s.rows(c, m.PhoneNumber).order_by("created_at")]
     if name == "getIntegrations":
         if c.member.role not in ["owner", "admin"]:
             raise PermissionDenied()
@@ -520,7 +552,7 @@ def read(c, name, id=None, days=30):
                 aiMode=c.company.ai_mode,
                 linesBusy=u["linesBusy"],
                 linesTotal=u["linesTotal"],
-                numbers=read(c, "getNumbers"),
+                numbers=[{"id": str(n.pk), "e164": n.e164} for n in s.rows(c, m.PhoneNumber)],
                 integrations=read(c, "getIntegrations"),
                 lastPublish=q["published"] if q else None,
             ),
@@ -938,16 +970,34 @@ def command(c, name, a):
         s.audit(c, "company.update", c.company.pk)
         return None
     if name == "updateNumber":
-        s.demand(c, "owner")
-        return serialize(
-            s.save(
+        demand_number_manager(c)
+        number = s.obj(c, m.PhoneNumber, a[0], True)
+        payload = number_payload(a[1])
+        if "e164" in payload and payload["e164"] != number.e164 and m.Call.objects.filter(company=c.company, number=number).exists():
+            raise ValidationError("Номер с историей звонков нельзя заменить. Добавьте новый номер.")
+        updated = s.save(
                 c,
                 m.PhoneNumber,
-                a[1],
-                s.obj(c, m.PhoneNumber, a[0]),
-                readonly=["e164", "lines", "kind"],
+                payload,
+                number,
+                readonly=["lines", "kind", "trunk_id", "forwarding_destination"],
             )
-        )
+        s.audit(c, "number.update", updated.pk)
+        return public_number(c, updated)
+    if name == "createNumber":
+        demand_number_manager(c)
+        number = s.save(c, m.PhoneNumber, number_payload(a[0], True),
+                        readonly=["lines", "kind", "trunk_id", "forwarding_destination"])
+        s.audit(c, "number.create", number.pk)
+        return public_number(c, number)
+    if name == "deleteNumber":
+        demand_number_manager(c)
+        number = s.obj(c, m.PhoneNumber, a[0], True)
+        if m.Call.objects.filter(company=c.company, number=number).exists():
+            raise ValidationError("Номер с историей звонков нельзя удалить. Обратитесь к администратору телефонии.")
+        number.delete()
+        s.audit(c, "number.delete", a[0])
+        return None
     if name in ["updateMember", "disableMember"]:
         s.demand(c, "team")
         member = s.obj(c, m.Membership, a[0], True)
