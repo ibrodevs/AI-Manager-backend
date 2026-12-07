@@ -1,11 +1,12 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from .auth import issue_session
 from .models import Call, Company, Membership, PhoneNumber
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class NumberSetupTests(TestCase):
     def setUp(self):
         user = get_user_model()
