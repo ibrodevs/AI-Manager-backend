@@ -479,6 +479,7 @@ class BusinessAPITests(TestCase):
         self.assertEqual(
             self.cmd("setAppointmentStatus", r.data["id"], "cancelled").status_code, 200
         )
+        self.assertFalse(any(a["id"] == r.data["id"] for a in self.read("getCalendar").data["appointments"]))
         self.assertEqual(self.cmd("createAppointment", data).status_code, 200)
 
     def test_appointment_request_edit_confirm_roles_and_tenant(self):

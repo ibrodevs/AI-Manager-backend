@@ -411,7 +411,9 @@ def read(c, name, id=None, days=30):
     if name == "getCalendar":
         s.demand(c, "ops")
         calendar = {
-            key: serialize(s.rows(c, model).order_by("created_at"), True)
+            key: serialize(
+                (s.rows(c, model).exclude(status="cancelled") if model is m.Appointment else s.rows(c, model)).order_by("created_at"), True
+            )
             for key, model in [
                 ("resources", m.Resource),
                 ("appointments", m.Appointment),
