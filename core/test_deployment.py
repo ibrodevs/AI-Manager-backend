@@ -1,10 +1,37 @@
 from io import StringIO
+import sqlite3
+import stat
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.core.cache import cache
+from .deploy_backup import snapshot_sqlite
+
+
+class SQLiteBackupTests(TestCase):
+    def test_live_wal_is_included_and_snapshot_is_private(self):
+        with tempfile.TemporaryDirectory() as root:
+            database = Path(root) / "live.sqlite3"
+            with sqlite3.connect(database) as source:
+                source.execute("PRAGMA journal_mode=WAL")
+                source.execute("CREATE TABLE sample (value TEXT)")
+                source.execute("INSERT INTO sample VALUES ('persisted')")
+                source.commit()
+                snapshot = snapshot_sqlite(database, Path(root) / "backups")
+                with sqlite3.connect(snapshot) as copy:
+                    self.assertEqual(copy.execute("SELECT value FROM sample").fetchone()[0], "persisted")
+                    self.assertEqual(copy.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(stat.S_IMODE(snapshot.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(snapshot.parent.stat().st_mode), 0o700)
+
+    def test_missing_database_does_not_create_an_empty_backup(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(ValueError):
+                snapshot_sqlite(Path(root) / "missing.sqlite3", Path(root) / "backups")
 
 
 class PublicAPITests(TestCase):
