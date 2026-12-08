@@ -410,7 +410,7 @@ def read(c, name, id=None, days=30):
         )
     if name == "getCalendar":
         s.demand(c, "ops")
-        return {
+        calendar = {
             key: serialize(s.rows(c, model).order_by("created_at"), True)
             for key, model in [
                 ("resources", m.Resource),
@@ -421,6 +421,8 @@ def read(c, name, id=None, days=30):
                 ("branches", m.Branch),
             ]
         }
+        calendar["services"] = [service for service in calendar["services"] if service["active"]]
+        return calendar
     if name == "getCall":
         call = s.obj(c, m.Call, id)
         return serialize(call)
@@ -605,7 +607,7 @@ class CommandInput(serializers.Serializer):
             "simulateClientMessage",
         } else 1 if name in {
             "updateLead", "bulkUpdateLeads", "updateContact", "updateNumber",
-            "updateMember", "moveAppointment", "sendMessage",
+            "updateMember", "moveAppointment", "updateAppointment", "sendMessage",
         } else None
         if object_at is not None and (
             len(args) <= object_at or not isinstance(args[object_at], dict)
@@ -1119,14 +1121,20 @@ def command(c, name, a):
         return serialize(s.book(c, a[0]))
     if name == "moveAppointment":
         return serialize(s.book(c, a[1], a[0]))
+    if name == "updateAppointment":
+        return serialize(s.book(c, a[1], a[0]))
     if name == "setAppointmentStatus":
-        s.demand(c, "ops")
+        s.demand(c, "edit_ops")
         appt = s.obj(c, m.Appointment, a[0], True)
         state = serializers.ChoiceField(
             choices=["booked", "cancelled", "done", "no_show"]
         ).run_validation(a[1])
-        if appt.status in ["cancelled", "done", "no_show"] and state == "booked":
-            raise ValidationError("Создайте новую запись.")
+        if state == "booked" and appt.status != "held":
+            raise ValidationError("Подтвердить можно только ожидающую запись.")
+        if state in ["done", "no_show"] and appt.status != "booked":
+            raise ValidationError("Сначала подтвердите время записи.")
+        if appt.status in ["cancelled", "done", "no_show"]:
+            raise ValidationError("Эту запись нельзя изменить.")
         appt.status = state
         appt.save()
         return serialize(appt)

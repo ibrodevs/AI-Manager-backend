@@ -455,6 +455,7 @@ class BusinessAPITests(TestCase):
         self.assertEqual(self.cmd("setAiMode", "off").status_code, 200)
 
     def test_appointments_reject_overlap_and_foreign_resource(self):
+        service = m.Service.objects.create(company=self.a, name="Осмотр", price_type="after_inspection")
         start = (timezone.now() + timedelta(days=2)).replace(
             hour=10, minute=0, second=0, microsecond=0
         )
@@ -462,6 +463,8 @@ class BusinessAPITests(TestCase):
             resourceId=str(self.resource.pk),
             startsAt=start.isoformat(),
             durationMin=60,
+            serviceId=str(service.pk),
+            contactName="Клиент",
             contactPhone="+996555123456",
         )
         r = self.cmd("createAppointment", data)
@@ -477,6 +480,59 @@ class BusinessAPITests(TestCase):
             self.cmd("setAppointmentStatus", r.data["id"], "cancelled").status_code, 200
         )
         self.assertEqual(self.cmd("createAppointment", data).status_code, 200)
+
+    def test_appointment_request_edit_confirm_roles_and_tenant(self):
+        service = m.Service.objects.create(company=self.a, name="Осмотр", price_type="after_inspection")
+        start = (timezone.now() + timedelta(days=3)).replace(hour=10, minute=0, second=0, microsecond=0)
+        data = {"resourceId": str(self.resource.pk), "serviceId": str(service.pk),
+                "contactName": "Айжан", "contactPhone": "+996555123456",
+                "startsAt": start.isoformat(), "durationMin": 60}
+        for missing in ["serviceId", "contactName", "contactPhone", "startsAt"]:
+            response = self.cmd("createAppointment", {k: v for k, v in data.items() if k != missing})
+            self.assertIn(response.status_code, [400, 404], response.data)
+        self.assertFalse(m.Appointment.objects.exists())
+        self.assertFalse(m.Contact.objects.filter(company=self.a, phone=data["contactPhone"]).exists())
+
+        created = self.cmd("createAppointment", data)
+        self.assertEqual(created.status_code, 200, created.data)
+        appt_id = created.data["id"]
+        self.assertEqual(created.data["status"], "held")
+        self.assertEqual(self.read("getCalendar").data["appointments"][0]["status"], "held")
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "done").status_code, 400)
+        foreign_service = m.Service.objects.create(company=self.b, name="Чужая услуга", price_type="after_inspection")
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"serviceId": str(foreign_service.pk)}).status_code, 404)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"contactName": " ", "note": "Нельзя сохранить"}).status_code, 400)
+        self.assertEqual(m.Appointment.objects.get(pk=appt_id).note, "")
+
+        self.login(self.staff)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Чужая правка"}).status_code, 403)
+        self.assertEqual(self.read("getCalendar").data["appointments"], [])
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 403)
+        self.assertEqual(self.cmd("createAppointment", data).status_code, 403)
+        self.login(self.accountant)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Чужая правка"}).status_code, 403)
+        self.assertEqual(self.read("getCalendar").status_code, 403)
+
+        admin = get_user_model().objects.create_user(username="admin482@example.com", email="admin482@example.com", password="Strong-pass-9238")
+        m.Membership.objects.create(company=self.a, user=admin, role="admin")
+        self.login(admin)
+        edited = self.cmd("updateAppointment", appt_id, {**data, "contactName": "Айжан Т.", "startsAt": (start + timedelta(hours=1)).isoformat()})
+        self.assertEqual(edited.status_code, 200, edited.data)
+        self.assertEqual(edited.data["status"], "held")
+        self.assertEqual(edited.data["contactName"], "Айжан Т.")
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 200)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Перенос"}).data["status"], "held")
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 200)
+
+        foreign_owner = get_user_model().objects.create_user(username="foreign482@example.com", email="foreign482@example.com", password="Strong-pass-9238")
+        m.Membership.objects.create(company=self.b, user=foreign_owner, role="owner")
+        self.login(foreign_owner)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Взлом"}).status_code, 404)
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "cancelled").status_code, 404)
+        self.assertEqual(self.cmd("createAppointment", data).status_code, 404)
+        self.login(self.owner)
+        self.assertEqual(self.read("getCalendar").data["appointments"][0]["status"], "booked")
+        self.assertEqual(m.Appointment.objects.get(pk=appt_id).note, "Перенос")
 
     def test_waitlist_fifo_offer_expiry_and_accept(self):
         now = timezone.now()
@@ -941,8 +997,9 @@ class StabilizationRegressionTests(TestCase):
         self.assertFalse(m.Message.objects.filter(company=self.b).exists())
 
     def test_move_appointment_preserves_timezone_instant_and_cancel_frees_slot(self):
+        service = m.Service.objects.create(company=self.a, name="Осмотр", price_type="after_inspection")
         start = (timezone.now() + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
-        data = {"resourceId": str(self.resource.pk), "startsAt": start.isoformat(), "durationMin": 60, "contactPhone": "+996555000001"}
+        data = {"resourceId": str(self.resource.pk), "serviceId": str(service.pk), "startsAt": start.isoformat(), "durationMin": 60, "contactName": "Клиент", "contactPhone": "+996555000001"}
         r = self.cmd("createAppointment", data)
         self.assertEqual(r.status_code, 200, r.data)
         moved = (start + timedelta(hours=2)).astimezone(__import__('zoneinfo').ZoneInfo("Asia/Bishkek"))
