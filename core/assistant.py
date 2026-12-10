@@ -94,6 +94,7 @@ SYSTEM_PROMPT = (
 def _company_context(snapshot, fallback_name):
     """Small, pinned catalog for the model. Prices remain available only through get_service."""
     fields = snapshot.get("fields") or {}
+    from .services import normalize_languages
 
     def value(key, limit=300):
         raw = fields.get(key)
@@ -107,6 +108,7 @@ def _company_context(snapshot, fallback_name):
         "name": value("company.name", 160) or fallback_name,
         "sphere": value("company.sphere", 80),
         "description": value("company.description", 500),
+        "languages": normalize_languages(fields.get("style.languages")),
         "advantages": value("company.advantages"),
         "booking_rule": value("booking.order", 500),
         "services": [str(item.get("name", ""))[:160] for item in snapshot.get("services", [])[:40] if item.get("name")],

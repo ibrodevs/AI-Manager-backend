@@ -1,7 +1,7 @@
 from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 from . import models as m
@@ -82,6 +82,28 @@ class BusinessAPITests(TestCase):
                 company=self.a, question=f"Вопрос {i}", short_answer="Ответ"
             )
         return q
+
+    @override_settings(SECURE_SSL_REDIRECT=False)
+    def test_integration_catalog_never_trusts_legacy_status_and_enforces_roles(self):
+        m.Integration.objects.create(company=self.a, key="telegram_notify", status="connected")
+        m.Integration.objects.create(company=self.b, key="widget", status="connected")
+        response = self.read("getIntegrations")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 12)
+        self.assertTrue(all(item["status"] == "not_implemented" for item in response.data))
+        self.assertNotIn("secret", str(response.data).lower())
+
+        self.member.role = "admin"
+        self.member.permissions = {}
+        self.member.save()
+        self.assertEqual(self.read("getIntegrations").status_code, 200)
+        self.assertEqual(self.read("getIntegrationLogs", id="telegram_notify").status_code, 200)
+
+        self.login(self.staff)
+        self.assertEqual(self.read("getIntegrations").status_code, 403)
+        self.assertEqual(self.read("getIntegrationLogs", id="telegram_notify").status_code, 403)
+        self.login(self.accountant)
+        self.assertEqual(self.read("getIntegrations").status_code, 403)
 
     def test_authentication_required_and_revocation(self):
         self.client.credentials()
@@ -177,7 +199,7 @@ class BusinessAPITests(TestCase):
     def test_manual_contact_creation_persists_and_preserves_staff_scope(self):
         admin = get_user_model().objects.create_user(username="contact-admin", email="contact-admin@example.com")
         m.Membership.objects.create(company=self.a, user=admin, role="admin")
-        for idx, actor in enumerate((self.owner, admin, self.staff)):
+        for idx, actor in enumerate((self.owner, admin)):
             with self.subTest(actor=actor.email):
                 self.login(actor)
                 payload = {"name": "Клиент", "phone": f"+99655500010{idx}",
@@ -200,6 +222,8 @@ class BusinessAPITests(TestCase):
                 self.assertEqual(m.Contact.objects.get(pk=contact_id).channels, ["whatsapp"])
                 self.assertEqual(self.read("getContact", id=contact_id).data["contact"]["organization"], "Новая компания")
         self.assertEqual(self.read("getContact", id=str(self.foreign.pk)).status_code, 404)
+        self.login(self.staff)
+        self.assertEqual(self.cmd("createContact", {"name": "Нет", "phone": "+996555000109"}).status_code, 403)
         self.assertEqual(self.read("getContact", id=str(m.Contact.objects.get(company=self.a, created_by=self.owner).pk)).status_code, 404)
         self.login(self.accountant)
         self.assertEqual(self.cmd("createContact", {"name": "No", "phone": "+996555000109"}).status_code, 403)
@@ -238,7 +262,7 @@ class BusinessAPITests(TestCase):
         self.assertEqual(contact.phone, valid["phone"])
         self.login(self.staff)
         self.assertEqual(self.client.get(f"/api/v1/contacts/{contact.pk}/").status_code, 404)
-        self.assertEqual(self.client.patch(f"/api/v1/contacts/{contact.pk}/", {"name": "Нет"}, format="json").status_code, 404)
+        self.assertEqual(self.client.patch(f"/api/v1/contacts/{contact.pk}/", {"name": "Нет"}, format="json").status_code, 403)
         self.assertEqual(self.client.get(f"/api/v1/contacts/{self.foreign.pk}/").status_code, 404)
 
     def test_ai_activation_reports_actual_blockers_and_checks_roles(self):
@@ -288,16 +312,82 @@ class BusinessAPITests(TestCase):
         )
 
     def test_staff_cannot_assign_to_another_user(self):
+        lead = m.Lead.objects.create(company=self.a, number=1, type="other", title="Запись", assignee=self.staff)
         self.login(self.staff)
-        r = self.cmd(
-            "createLead", {"title": "Запись", "type": "other", "phone": "+996555123456"}
-        )
+        self.assertEqual(self.cmd("createLead", {"title": "Новая", "type": "other"}).status_code, 403)
         self.assertEqual(
             self.cmd(
-                "updateLead", r.data["id"], {"assigneeId": str(self.owner.pk)}
+                "updateLead", str(lead.pk), {"assigneeId": str(self.owner.pk)}
             ).status_code,
             403,
         )
+
+    @override_settings(SECURE_SSL_REDIRECT=False)
+    def test_lead_edit_policy_across_commands_resources_and_tenants(self):
+        U = get_user_model()
+        admin = U.objects.create_user(username="crm-admin@example.com", email="crm-admin@example.com")
+        other_staff = U.objects.create_user(username="crm-staff-2@example.com", email="crm-staff-2@example.com")
+        outsider = U.objects.create_user(username="crm-foreign@example.com", email="crm-foreign@example.com")
+        m.Membership.objects.create(company=self.a, user=admin, role="admin")
+        m.Membership.objects.create(company=self.a, user=other_staff, role="staff")
+        m.Membership.objects.create(company=self.b, user=outsider, role="owner")
+        mine = m.Lead.objects.create(company=self.a, number=1, type="other", title="Моя", assignee=self.staff)
+        theirs = m.Lead.objects.create(company=self.a, number=2, type="other", title="Другая", assignee=other_staff)
+        foreign = m.Lead.objects.create(company=self.b, number=1, type="other", title="Чужая", assignee=outsider)
+
+        self.login(self.staff)
+        self.assertEqual([x["id"] for x in self.read("listLeads").data], [str(mine.pk)])
+        self.assertEqual(self.read("getLead", id=str(theirs.pk)).status_code, 404)
+        for patch in ({"title": "Подмена"}, {"status": "won", "title": "Подмена"},
+                      {"status": "won", "priority": "urgent"}, {"status": "won", "tags": ["vip"]},
+                      {"status": "won", "payload": {"comment": "Подмена"}},
+                      {"status": "won", "assigneeId": str(self.staff.pk)},
+                      {"status": "won", "contactId": str(self.foreign.pk)},
+                      {"status": "won", "companyId": str(self.b.pk)},
+                      {"lostReason": "Иное"}):
+            with self.subTest(patch=patch):
+                self.assertEqual(self.cmd("updateLead", str(mine.pk), patch).status_code, 403)
+                self.assertEqual(self.client.patch(f"/api/v1/leads/{mine.pk}/", patch, format="json").status_code, 403)
+                mine.refresh_from_db()
+                self.assertEqual((mine.title, mine.status, mine.priority, mine.tags), ("Моя", "new", "normal", []))
+        self.assertEqual(self.cmd("updateLead", str(theirs.pk), {"status": "won"}).status_code, 404)
+        self.assertEqual(self.client.patch(f"/api/v1/leads/{theirs.pk}/", {"status": "won"}, format="json").status_code, 404)
+        self.assertEqual(self.cmd("bulkUpdateLeads", [str(mine.pk), str(theirs.pk)], {"status": "won"}).status_code, 404)
+        mine.refresh_from_db()
+        self.assertEqual(mine.status, "new")  # atomic: first record was rolled back
+        self.assertEqual(self.cmd("bulkUpdateLeads", [str(mine.pk)], {"status": "won", "title": "No"}).status_code, 403)
+        self.assertEqual(self.cmd("bulkUpdateLeads", [str(mine.pk)], {"status": "won"}).status_code, 200)
+        mine.refresh_from_db()
+        self.assertEqual(mine.status, "won")
+        self.assertEqual(self.client.patch(f"/api/v1/leads/{mine.pk}/", {"status": "lost", "lostReason": "Не подошло"}, format="json").status_code, 200)
+        mine.refresh_from_db()
+        self.assertEqual((mine.status, mine.lost_reason), ("lost", "Не подошло"))
+        self.assertEqual(self.cmd("updateLead", str(mine.pk), {"status": "lost"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/leads/", {"title": "No", "type": "other"}, format="json").status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/v1/leads/{mine.pk}/").status_code, 403)
+        self.assertEqual(self.cmd("createContact", {"name": "No", "phone": "+996555123450"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/v1/contacts/", {"name": "No", "phone": "+996555123450"}, format="json").status_code, 403)
+        self.assertEqual(self.cmd("updateCompany", {"name": "No"}).status_code, 403)
+        self.login(other_staff)
+        self.assertEqual(self.cmd("updateLead", str(mine.pk), {"status": "waiting"}).status_code, 404)
+        self.assertEqual(self.cmd("updateLead", str(theirs.pk), {"status": "waiting"}).status_code, 200)
+        self.login(self.accountant)
+        self.assertEqual(self.cmd("bulkUpdateLeads", [str(mine.pk)], {"status": "won"}).status_code, 403)
+        self.assertEqual(self.client.patch(f"/api/v1/leads/{mine.pk}/", {"status": "won"}, format="json").status_code, 403)
+        self.login(admin)
+        self.assertEqual(self.cmd("updateLead", str(theirs.pk), {"title": "Исправлена"}).status_code, 200)
+        self.assertEqual(self.cmd("bulkUpdateLeads", [str(mine.pk), str(theirs.pk)], {"priority": "urgent"}).status_code, 200)
+        self.assertEqual(self.cmd("updateCompany", {"name": "Новая компания"}).status_code, 200)
+        self.assertEqual(self.cmd("updateCompany", {"status": "active"}).status_code, 403)
+        self.assertEqual(self.cmd("setOverage", "pay").status_code, 403)
+        self.login(self.owner)
+        self.assertEqual(self.cmd("updateLead", str(mine.pk), {"title": "От владельца"}).status_code, 200)
+        self.assertEqual(self.cmd("bulkUpdateLeads", [str(mine.pk), str(foreign.pk)], {"status": "waiting"}).status_code, 404)
+        mine.refresh_from_db()
+        foreign.refresh_from_db()
+        self.assertEqual((mine.status, foreign.status), ("lost", "new"))
+        self.login(outsider)
+        self.assertEqual(self.cmd("updateLead", str(mine.pk), {"status": "won"}).status_code, 404)
 
     def test_price_after_inspection_has_no_numeric_price(self):
         r = self.cmd(
@@ -326,6 +416,27 @@ class BusinessAPITests(TestCase):
         state = self.read("getQuestionnaire").data
         self.assertEqual(state["draft"]["version"], 4)
         self.assertEqual(state["fields"]["company.name"], "Тест")
+
+    def test_languages_save_reload_publish_and_assistant_context(self):
+        import json
+        from .assistant import _company_context
+
+        q = self.complete_kb()
+        q.fields["style.languages"] = "ru, ky"
+        q.save(update_fields=["fields"])
+        self.assertEqual(self.cmd("setField", "style.languages", ["ru", "ky", "en"]).status_code, 200)
+        self.assertEqual(self.read("getQuestionnaire").data["fields"]["style.languages"], ["ru", "ky", "en"])
+        self.assertEqual(self.cmd("publishQuestionnaire").status_code, 200)
+        published = m.Questionnaire.objects.get(pk=q.pk)
+        self.assertEqual(published.snapshot["fields"]["style.languages"], ["ru", "ky", "en"])
+        self.assertEqual(json.loads(_company_context(published.snapshot, "Fallback"))["languages"], ["ru", "ky", "en"])
+        self.assertEqual(self.read("getQuestionnaire").data["fields"]["style.languages"], ["ru", "ky", "en"])
+
+        self.assertEqual(self.cmd("setField", "style.languages", "ru, ky").status_code, 200)
+        self.assertEqual(self.cmd("publishQuestionnaire").status_code, 200)
+        published = m.Questionnaire.objects.get(company=self.a, status="published")
+        self.assertEqual(published.snapshot["fields"]["style.languages"], ["ru", "ky"])
+        self.assertEqual(json.loads(_company_context({"fields": {"style.languages": "ru, ky"}}, "Fallback"))["languages"], ["ru", "ky"])
 
     def test_incomplete_kb_cannot_publish_and_admin_cannot_publish(self):
         self.assertEqual(self.cmd("publishQuestionnaire").status_code, 400)
@@ -358,6 +469,7 @@ class BusinessAPITests(TestCase):
         self.assertEqual(m.Assistant.objects.get(company=self.a).settings["salesScript"], "")
 
     def test_appointments_reject_overlap_and_foreign_resource(self):
+        service = m.Service.objects.create(company=self.a, name="Осмотр", price_type="after_inspection")
         start = (timezone.now() + timedelta(days=2)).replace(
             hour=10, minute=0, second=0, microsecond=0
         )
@@ -365,6 +477,8 @@ class BusinessAPITests(TestCase):
             resourceId=str(self.resource.pk),
             startsAt=start.isoformat(),
             durationMin=60,
+            serviceId=str(service.pk),
+            contactName="Клиент",
             contactPhone="+996555123456",
         )
         r = self.cmd("createAppointment", data)
@@ -379,7 +493,61 @@ class BusinessAPITests(TestCase):
         self.assertEqual(
             self.cmd("setAppointmentStatus", r.data["id"], "cancelled").status_code, 200
         )
+        self.assertFalse(any(a["id"] == r.data["id"] for a in self.read("getCalendar").data["appointments"]))
         self.assertEqual(self.cmd("createAppointment", data).status_code, 200)
+
+    def test_appointment_request_edit_confirm_roles_and_tenant(self):
+        service = m.Service.objects.create(company=self.a, name="Осмотр", price_type="after_inspection")
+        start = (timezone.now() + timedelta(days=3)).replace(hour=10, minute=0, second=0, microsecond=0)
+        data = {"resourceId": str(self.resource.pk), "serviceId": str(service.pk),
+                "contactName": "Айжан", "contactPhone": "+996555123456",
+                "startsAt": start.isoformat(), "durationMin": 60}
+        for missing in ["serviceId", "contactName", "contactPhone", "startsAt"]:
+            response = self.cmd("createAppointment", {k: v for k, v in data.items() if k != missing})
+            self.assertIn(response.status_code, [400, 404], response.data)
+        self.assertFalse(m.Appointment.objects.exists())
+        self.assertFalse(m.Contact.objects.filter(company=self.a, phone=data["contactPhone"]).exists())
+
+        created = self.cmd("createAppointment", data)
+        self.assertEqual(created.status_code, 200, created.data)
+        appt_id = created.data["id"]
+        self.assertEqual(created.data["status"], "held")
+        self.assertEqual(self.read("getCalendar").data["appointments"][0]["status"], "held")
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "done").status_code, 400)
+        foreign_service = m.Service.objects.create(company=self.b, name="Чужая услуга", price_type="after_inspection")
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"serviceId": str(foreign_service.pk)}).status_code, 404)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"contactName": " ", "note": "Нельзя сохранить"}).status_code, 400)
+        self.assertEqual(m.Appointment.objects.get(pk=appt_id).note, "")
+
+        self.login(self.staff)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Чужая правка"}).status_code, 403)
+        self.assertEqual(self.read("getCalendar").data["appointments"], [])
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 403)
+        self.assertEqual(self.cmd("createAppointment", data).status_code, 403)
+        self.login(self.accountant)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Чужая правка"}).status_code, 403)
+        self.assertEqual(self.read("getCalendar").status_code, 403)
+
+        admin = get_user_model().objects.create_user(username="admin482@example.com", email="admin482@example.com", password="Strong-pass-9238")
+        m.Membership.objects.create(company=self.a, user=admin, role="admin")
+        self.login(admin)
+        edited = self.cmd("updateAppointment", appt_id, {**data, "contactName": "Айжан Т.", "startsAt": (start + timedelta(hours=1)).isoformat()})
+        self.assertEqual(edited.status_code, 200, edited.data)
+        self.assertEqual(edited.data["status"], "held")
+        self.assertEqual(edited.data["contactName"], "Айжан Т.")
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 200)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Перенос"}).data["status"], "held")
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 200)
+
+        foreign_owner = get_user_model().objects.create_user(username="foreign482@example.com", email="foreign482@example.com", password="Strong-pass-9238")
+        m.Membership.objects.create(company=self.b, user=foreign_owner, role="owner")
+        self.login(foreign_owner)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Взлом"}).status_code, 404)
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "cancelled").status_code, 404)
+        self.assertEqual(self.cmd("createAppointment", data).status_code, 404)
+        self.login(self.owner)
+        self.assertEqual(self.read("getCalendar").data["appointments"][0]["status"], "booked")
+        self.assertEqual(m.Appointment.objects.get(pk=appt_id).note, "Перенос")
 
     def test_waitlist_fifo_offer_expiry_and_accept(self):
         now = timezone.now()
@@ -844,8 +1012,9 @@ class StabilizationRegressionTests(TestCase):
         self.assertFalse(m.Message.objects.filter(company=self.b).exists())
 
     def test_move_appointment_preserves_timezone_instant_and_cancel_frees_slot(self):
+        service = m.Service.objects.create(company=self.a, name="Осмотр", price_type="after_inspection")
         start = (timezone.now() + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
-        data = {"resourceId": str(self.resource.pk), "startsAt": start.isoformat(), "durationMin": 60, "contactPhone": "+996555000001"}
+        data = {"resourceId": str(self.resource.pk), "serviceId": str(service.pk), "startsAt": start.isoformat(), "durationMin": 60, "contactName": "Клиент", "contactPhone": "+996555000001"}
         r = self.cmd("createAppointment", data)
         self.assertEqual(r.status_code, 200, r.data)
         moved = (start + timedelta(hours=2)).astimezone(__import__('zoneinfo').ZoneInfo("Asia/Bishkek"))

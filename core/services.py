@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import Sum, Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError, PermissionDenied, NotFound
+from rest_framework import serializers
 from . import models as m
 from .serializers import serialize, serializer_for, phone
 
@@ -36,6 +37,27 @@ DEFAULT_PLAN = dict(
     lines=0,
     modes=["leads", "consult"],
 )
+
+
+LANGUAGE_CODES = {"ru", "ky", "kk", "en", "uz", "tg", "tr", "zh"}
+
+
+def normalize_languages(value):
+    """Read both historical comma-separated values and new JSON arrays."""
+    import re
+
+    parts = value if isinstance(value, list) else [value] if isinstance(value, str) else []
+    result = []
+    for part in parts:
+        if not isinstance(part, str):
+            continue
+        for item in re.split(r"[,;\n]+", part):
+            code = item.strip()
+            if code.lower() in LANGUAGE_CODES:
+                code = code.lower()
+            if code and code not in result:
+                result.append(code)
+    return result
 
 
 @dataclass(frozen=True)
@@ -70,6 +92,7 @@ def demand(ctx, action):
     role = ctx.member.role
     allowed = {
         "ops": ["owner", "admin", "staff"],
+        "edit_ops": ["owner", "admin"],
         "kb": ["owner"],
         "publish": ["owner"],
         "ai": ["owner", "admin"],
@@ -104,6 +127,8 @@ def rows(ctx, model):
     if ctx.member.role == "staff":
         if model in [m.Lead, m.Call, m.Conversation]:
             qs = qs.filter(assignee=ctx.user)
+        if model is m.Appointment:
+            qs = qs.filter(lead__assignee=ctx.user)
         if model is m.Contact:
             qs = qs.filter(
                 Q(created_by=ctx.user)
@@ -269,9 +294,11 @@ def publish(ctx, rollback=None):
                     "detail": "Заполните обязательные поля перед публикацией.",
                 }
             )
+        q.fields = {**q.fields, "style.languages": normalize_languages(q.fields.get("style.languages"))}
         q.snapshot = {
             k: state[k] for k in ["fields", "services", "staff", "faq", "branches"]
         }
+        q.snapshot["fields"] = q.fields.copy()
         q.snapshot["services"] = [x for x in state["services"] if x["active"]]
         q.snapshot["faq"] = [x for x in state["faq"] if x["active"]]
     m.Questionnaire.objects.filter(company=ctx.company, status="published").update(
@@ -298,7 +325,7 @@ def assistant(ctx):
 @transaction.atomic
 def new_lead(ctx, data, source="manual", source_id=None):
     if not is_service(ctx):
-        demand(ctx, "ops")
+        demand(ctx, "edit_ops")
     company = m.Company.objects.select_for_update().get(pk=ctx.company.pk)
     contact = None
     if data.get("phone"):
@@ -369,12 +396,15 @@ def new_lead(ctx, data, source="manual", source_id=None):
 def update_lead(ctx, id, patch):
     demand(ctx, "ops")
     lead = obj(ctx, m.Lead, id, True)
-    if ctx.member.role == "staff" and patch.get("assigneeId") not in [
-        None,
-        str(ctx.user.pk),
-    ]:
-        raise PermissionDenied()
+    if not isinstance(patch, dict):
+        raise ValidationError("Ожидается объект изменений.")
+    if ctx.member.role == "staff":
+        if not isinstance(patch, dict) or "status" not in patch or set(patch) - {"status", "lostReason"} or ("lostReason" in patch and patch["status"] != "lost"):
+            raise PermissionDenied("Менеджер может менять только статус своей заявки.")
+        if patch["status"] == "lost" and not patch.get("lostReason"):
+            raise ValidationError({"lostReason": "Укажите причину отказа."})
     before = serialize(lead)
+    patch = patch.copy()
     if patch.get("status") in ["won", "lost"]:
         patch["closedAt"] = timezone.now().isoformat()
     lead = save(
@@ -398,20 +428,28 @@ def update_lead(ctx, id, patch):
 
 @transaction.atomic
 def book(ctx, data, id=None):
-    demand(ctx, "ops")
+    demand(ctx, "edit_ops")
     a = obj(ctx, m.Appointment, id, True) if id else None
+    if not isinstance(data, dict):
+        raise ValidationError("Ожидается объект записи.")
+    allowed = {"resourceId", "serviceId", "startsAt", "durationMin", "contactName", "contactPhone", "note", "block"}
+    if set(data) - allowed:
+        raise ValidationError("Неизвестные поля записи.")
     resource_id = data.get("resourceId", str(a.resource_id) if a else None)
     resource = obj(ctx, m.Resource, resource_id, True)
     from django.utils.dateparse import parse_datetime
 
-    start = parse_datetime(data.get("startsAt", ""))
+    start_value = data.get("startsAt", a.starts_at.isoformat() if a else "")
+    start = parse_datetime(start_value) if isinstance(start_value, str) else None
     if not start or timezone.is_naive(start) or start.timestamp() % 900:
         raise ValidationError("Шаг записи — 15 минут, время с часовым поясом.")
+    if start <= timezone.now():
+        raise ValidationError("Укажите будущую дату и время.")
     duration = data.get(
         "durationMin", int((a.ends_at - a.starts_at).total_seconds() / 60) if a else 60
     )
-    if not isinstance(duration, int) or not 15 <= duration <= 720:
-        raise ValidationError("Длительность от 15 до 720 минут.")
+    if not isinstance(duration, int) or not 15 <= duration <= 720 or duration % 15:
+        raise ValidationError("Длительность от 15 до 720 минут с шагом 15 минут.")
     end = start + timedelta(minutes=duration)
     conflicts = m.Appointment.objects.filter(
         company=ctx.company, resource=resource, starts_at__lt=end, ends_at__gt=start
@@ -420,27 +458,39 @@ def book(ctx, data, id=None):
         conflicts = conflicts.exclude(pk=a.pk)
     if conflicts.exists():
         raise ValidationError("Время занято. Выберите другой слот.")
-    if a and a.status in ["done", "no_show", "cancelled"]:
+    if a and a.status in ["done", "no_show", "cancelled", "blocked"]:
         raise ValidationError("Эту запись нельзя перенести.")
     contact = a.contact if a else None
-    blocked = data.get("block", False)
-    if not a and not blocked:
-        p = phone(data.get("contactPhone", ""))
+    blocked = data.get("block", False) if not a else a.status == "blocked"
+    if not isinstance(blocked, bool):
+        raise ValidationError("Некорректный тип записи.")
+    if not blocked:
+        service_id = data.get("serviceId", str(a.service_id) if a and a.service_id else None)
+        service = obj(ctx, m.Service, service_id)
+        if not service.active:
+            raise ValidationError({"serviceId": "Услуга недоступна."})
+        name = serializers.CharField(min_length=2, max_length=100).run_validation(
+            data.get("contactName", a.contact.name if a and a.contact else None)
+        ).strip()
+        p = phone(data.get("contactPhone", a.contact.phone if a and a.contact else ""))
         contact, _ = m.Contact.objects.get_or_create(
             company=ctx.company,
             phone=p,
-            defaults={"name": data.get("contactName", ""), "channels": ["phone"]},
+            defaults={"name": name, "channels": ["phone"]},
         )
+        if contact.name != name:
+            contact.name = name
+            contact.save(update_fields=["name"])
     clean = dict(
         resourceId=str(resource.id),
         startsAt=start.isoformat(),
         endsAt=end.isoformat(),
         contactId=str(contact.id) if contact else None,
-        status="blocked" if blocked else (a.status if a else "booked"),
+        status="blocked" if blocked else "held",
         note=data.get("note", a.note if a else ""),
     )
-    if data.get("serviceId"):
-        clean["serviceId"] = data["serviceId"]
+    if not blocked:
+        clean["serviceId"] = str(service.id)
     a = save(ctx, m.Appointment, clean, a)
     audit(ctx, "appointment.move" if id else "appointment.create", a.id)
     return a

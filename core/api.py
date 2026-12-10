@@ -277,8 +277,51 @@ def analytics(c, days):
     )
 
 
+def demand_number_manager(c):
+    if c.member.role == "owner" or (
+        c.member.role == "admin" and c.member.permissions.get("integrations") is True
+    ):
+        return
+    raise PermissionDenied("Недостаточно прав для управления номерами.")
+
+
+def number_payload(value, creating=False):
+    allowed = {"e164", "operator", "branchId", "receive", "noAnswerSeconds"}
+    if not isinstance(value, dict) or set(value) - allowed or (creating and not value.get("e164")):
+        raise ValidationError("Допустимы только номер, филиал и режим приёма звонков.")
+    return value
+
+
+def public_number(c, number):
+    item = serialize(number)
+    verified = bool(number.trunk_id and m.Call.objects.filter(
+        company=c.company, number=number, trunk_id=number.trunk_id,
+        state__in=["received", "active", "completed"],
+    ).exists())
+    item.pop("trunkId", None)
+    # The template, operator confirmation and destination are provisioned by
+    # telephony staff. Company members cannot assert any of them via commands.
+    template = number.forwarding_template
+    safe_template = bool(re.fullmatch(r"[0-9*#+ ]*\{destination\}[0-9*#+ ]*", template))
+    safe_destination = bool(re.fullmatch(r"\+[1-9][0-9]{7,14}", number.forwarding_destination))
+    confirmed = bool(number.trunk_id and number.operator and
+                     number.operator == number.forwarding_operator and safe_template and safe_destination)
+    item.pop("forwardingTemplate", None)
+    item.pop("forwardingOperator", None)
+    item["forwardingCommand"] = template.replace("{destination}", number.forwarding_destination) if confirmed else None
+    item.update(trunkConfigured=bool(number.trunk_id),
+                connectionStatus="verified" if verified else "pending" if number.trunk_id else "added")
+    return item
+
+
 def read(c, name, id=None, days=30):
+    if name == "getNumbers":
+        if c.member.role not in ["owner", "admin"]:
+            raise PermissionDenied("Недостаточно прав.")
+        return [public_number(c, n) for n in s.rows(c, m.PhoneNumber).order_by("created_at")]
     if name == "getIntegrations":
+        if c.member.role not in ["owner", "admin"]:
+            raise PermissionDenied()
         keys = [
             ("telegram_notify", "channels", "1a"),
             ("telegram_channel", "channels", "1b"),
@@ -293,19 +336,16 @@ def read(c, name, id=None, days=30):
             ("webhooks", "developers", "2"),
             ("api", "developers", "3"),
         ]
-        saved = {
-            i.key: serialize(i) for i in m.Integration.objects.filter(company=c.company)
-        }
+        # There are no provider credentials, OAuth flows or connection checks for
+        # these catalogue entries yet. A stored Integration.status is not proof
+        # that a provider is connected (including old demo rows).
         return [
-            saved.get(
-                key,
-                dict(
-                    key=key,
-                    group=group,
-                    phase=phase,
-                    status="not_connected" if phase in ["1a", "1b"] else "plan_locked",
-                    errors24h=0,
-                ),
+            dict(
+                key=key,
+                group=group,
+                phase=phase,
+                status="not_implemented",
+                errors24h=0,
             )
             for key, group, phase in keys
         ]
@@ -354,6 +394,8 @@ def read(c, name, id=None, days=30):
     if name == "getApiKeys":
         return []  # Public developer API is phase 3.
     if name == "getIntegrationLogs":
+        if c.member.role not in ["owner", "admin"]:
+            raise PermissionDenied()
         return []
     if name == "getSidebarStats":
         q = s.kb_state(c) if c.member.role in ["owner", "admin"] else None
@@ -368,8 +410,10 @@ def read(c, name, id=None, days=30):
         )
     if name == "getCalendar":
         s.demand(c, "ops")
-        return {
-            key: serialize(s.rows(c, model).order_by("created_at"), True)
+        calendar = {
+            key: serialize(
+                (s.rows(c, model).exclude(status="cancelled") if model is m.Appointment else s.rows(c, model)).order_by("created_at"), True
+            )
             for key, model in [
                 ("resources", m.Resource),
                 ("appointments", m.Appointment),
@@ -379,6 +423,8 @@ def read(c, name, id=None, days=30):
                 ("branches", m.Branch),
             ]
         }
+        calendar["services"] = [service for service in calendar["services"] if service["active"]]
+        return calendar
     if name == "getCall":
         call = s.obj(c, m.Call, id)
         return serialize(call)
@@ -519,7 +565,7 @@ def read(c, name, id=None, days=30):
                 aiMode=c.company.ai_mode,
                 linesBusy=u["linesBusy"],
                 linesTotal=u["linesTotal"],
-                numbers=read(c, "getNumbers"),
+                numbers=[{"id": str(n.pk), "e164": n.e164} for n in s.rows(c, m.PhoneNumber)],
                 integrations=read(c, "getIntegrations"),
                 lastPublish=q["published"] if q else None,
             ),
@@ -563,7 +609,7 @@ class CommandInput(serializers.Serializer):
             "simulateClientMessage",
         } else 1 if name in {
             "updateLead", "bulkUpdateLeads", "updateContact", "updateNumber",
-            "updateMember", "moveAppointment", "sendMessage",
+            "updateMember", "moveAppointment", "updateAppointment", "sendMessage",
         } else None
         if object_at is not None and (
             len(args) <= object_at or not isinstance(args[object_at], dict)
@@ -638,7 +684,7 @@ def command(c, name, a):
             s.update_lead(c, id, a[1])
         return len(a[0])
     if name == "commentLead":
-        s.demand(c, "ops")
+        s.demand(c, "edit_ops")
         lead = s.obj(c, m.Lead, a[0])
         text = serializers.CharField(min_length=1, max_length=2000).run_validation(a[1])
         m.LeadEvent.objects.create(
@@ -646,7 +692,7 @@ def command(c, name, a):
         )
         return None
     if name in ["createContact", "updateContact"]:
-        s.demand(c, "ops")
+        s.demand(c, "edit_ops")
         if name == "createContact":
             data = a[0]
             try:
@@ -738,6 +784,10 @@ def command(c, name, a):
         if len(json.dumps(a[1], ensure_ascii=False)) > 10000:
             raise ValidationError("Слишком длинное значение.")
         value = a[1]
+        if a[0] == "style.languages" and value not in [None, ""]:
+            if not isinstance(value, (str, list)) or (isinstance(value, list) and not all(isinstance(item, str) for item in value)):
+                raise ValidationError("Выберите языки из списка.")
+            value = s.normalize_languages(value)
         if value not in [None, ""]:
             if field["kind"] == "select" and value not in field.get("options", []):
                 raise ValidationError("Выберите значение из списка.")
@@ -768,10 +818,10 @@ def command(c, name, a):
             elif field["kind"] in ["text", "textarea"] and not isinstance(value, str):
                 raise ValidationError("Введите текст.")
         q = s.draft(c.company)
-        if a[1] in [None, ""]:
+        if value in [None, ""]:
             q.fields.pop(a[0], None)
         else:
-            q.fields[a[0]] = a[1]
+            q.fields[a[0]] = value
         q.save()
         if a[0] in [
             "branch.address",
@@ -926,7 +976,9 @@ def command(c, name, a):
         s.audit(c, "assistant.update", obj.pk)
         return None
     if name == "updateCompany":
-        s.demand(c, "owner")
+        s.demand(c, "edit_ops")
+        if c.member.role == "admin" and set(a[0]) - {"name", "timezone", "currency"}:
+            raise PermissionDenied("Администратор может менять только общие сведения компании.")
         serializer = serializer_for(
             m.Company, ["ai_mode", "status", "next_lead_number"]
         )(c.company, data=a[0], partial=True, context={"company": c.company})
@@ -935,16 +987,34 @@ def command(c, name, a):
         s.audit(c, "company.update", c.company.pk)
         return None
     if name == "updateNumber":
-        s.demand(c, "owner")
-        return serialize(
-            s.save(
+        demand_number_manager(c)
+        number = s.obj(c, m.PhoneNumber, a[0], True)
+        payload = number_payload(a[1])
+        if "e164" in payload and payload["e164"] != number.e164 and m.Call.objects.filter(company=c.company, number=number).exists():
+            raise ValidationError("Номер с историей звонков нельзя заменить. Добавьте новый номер.")
+        updated = s.save(
                 c,
                 m.PhoneNumber,
-                a[1],
-                s.obj(c, m.PhoneNumber, a[0]),
-                readonly=["e164", "lines", "kind"],
+                payload,
+                number,
+                readonly=["lines", "kind", "trunk_id", "forwarding_destination", "forwarding_operator", "forwarding_template"],
             )
-        )
+        s.audit(c, "number.update", updated.pk)
+        return public_number(c, updated)
+    if name == "createNumber":
+        demand_number_manager(c)
+        number = s.save(c, m.PhoneNumber, number_payload(a[0], True),
+                        readonly=["lines", "kind", "trunk_id", "forwarding_destination", "forwarding_operator", "forwarding_template"])
+        s.audit(c, "number.create", number.pk)
+        return public_number(c, number)
+    if name == "deleteNumber":
+        demand_number_manager(c)
+        number = s.obj(c, m.PhoneNumber, a[0], True)
+        if m.Call.objects.filter(company=c.company, number=number).exists():
+            raise ValidationError("Номер с историей звонков нельзя удалить. Обратитесь к администратору телефонии.")
+        number.delete()
+        s.audit(c, "number.delete", a[0])
+        return None
     if name in ["updateMember", "disableMember"]:
         s.demand(c, "team")
         member = s.obj(c, m.Membership, a[0], True)
@@ -1057,14 +1127,20 @@ def command(c, name, a):
         return serialize(s.book(c, a[0]))
     if name == "moveAppointment":
         return serialize(s.book(c, a[1], a[0]))
+    if name == "updateAppointment":
+        return serialize(s.book(c, a[1], a[0]))
     if name == "setAppointmentStatus":
-        s.demand(c, "ops")
+        s.demand(c, "edit_ops")
         appt = s.obj(c, m.Appointment, a[0], True)
         state = serializers.ChoiceField(
             choices=["booked", "cancelled", "done", "no_show"]
         ).run_validation(a[1])
-        if appt.status in ["cancelled", "done", "no_show"] and state == "booked":
-            raise ValidationError("Создайте новую запись.")
+        if state == "booked" and appt.status != "held":
+            raise ValidationError("Подтвердить можно только ожидающую запись.")
+        if state in ["done", "no_show"] and appt.status != "booked":
+            raise ValidationError("Сначала подтвердите время записи.")
+        if appt.status in ["cancelled", "done", "no_show"]:
+            raise ValidationError("Эту запись нельзя изменить.")
         appt.status = state
         appt.save()
         return serialize(appt)
@@ -1291,7 +1367,7 @@ def make_viewset(model, access, readonly):
         @transaction.atomic
         def create(self, request, *args, **kwargs):
             c = context(request)
-            s.demand(c, access)
+            s.demand(c, "edit_ops" if model in [m.Lead, m.Contact] else access)
             if model is m.Call:
                 raise PermissionDenied(
                     "Звонки создаются подписанным событием телефонии."
@@ -1312,7 +1388,7 @@ def make_viewset(model, access, readonly):
         @transaction.atomic
         def partial_update(self, request, *args, **kwargs):
             c = context(request)
-            s.demand(c, access)
+            s.demand(c, "edit_ops" if model is m.Contact else access)
             if model is m.Invoice:
                 raise PermissionDenied("Счета изменяет только платформа.")
             if model is m.Lead:
