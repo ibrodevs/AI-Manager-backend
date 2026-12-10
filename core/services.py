@@ -20,6 +20,7 @@ DEFAULT_ASSISTANT = dict(
     mode="leads",
     pronunciation=[],
     handoffRules="",
+    salesScript="",
     handoffQueue=[],
     handoffTimeoutS=20,
     noAnswerPhrase="Передам вашу просьбу администратору.",

@@ -454,6 +454,20 @@ class BusinessAPITests(TestCase):
         self.assertEqual(self.cmd("setAiMode", "on").status_code, 400)
         self.assertEqual(self.cmd("setAiMode", "off").status_code, 200)
 
+    def test_sales_script_is_saved_only_for_owner_company(self):
+        script = "Уточни запрос и предложи оставить заявку."
+        response = self.cmd("updateAssistant", {"salesScript": "  " + script + "  "})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(m.Assistant.objects.get(company=self.a).settings["salesScript"], script)
+        self.assertFalse(m.Assistant.objects.filter(company=self.b).exists())
+        self.assertEqual(self.cmd("updateAssistant", {"salesScript": "x" * 2001}).status_code, 400)
+        self.login(self.staff)
+        self.assertEqual(self.cmd("updateAssistant", {"salesScript": "Чужой текст"}).status_code, 403)
+        self.assertEqual(m.Assistant.objects.get(company=self.a).settings["salesScript"], script)
+        self.login(self.owner)
+        self.assertEqual(self.cmd("updateAssistant", {"salesScript": ""}).status_code, 200)
+        self.assertEqual(m.Assistant.objects.get(company=self.a).settings["salesScript"], "")
+
     def test_appointments_reject_overlap_and_foreign_resource(self):
         service = m.Service.objects.create(company=self.a, name="Осмотр", price_type="after_inspection")
         start = (timezone.now() + timedelta(days=2)).replace(
