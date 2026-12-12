@@ -75,9 +75,6 @@ jobs:
       - name: Prove unattended clinic expiry with a real, restricted background worker
         env:
           STAGE4_SYNTHETIC_ONLY: '1'
-      STAGE5_SYNTHETIC_ONLY: '1'
-      MARKETING_REQUESTS_ENABLED: '1'
-      MARKETING_NOTICE_VERSION: 'isolated-synthetic-v1'
           COMMUNICATIONS_OUTBOUND_ENABLED: '0'
         run: |
           set -euo pipefail
