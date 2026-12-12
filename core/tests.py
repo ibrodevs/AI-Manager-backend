@@ -640,7 +640,7 @@ class BusinessAPITests(TestCase):
         conv = m.Conversation.objects.create(company=self.a)
         r = self.cmd("sendMessage", str(conv.pk), {"body": "Здравствуйте"})
         self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(r.data["status"], "sent")
+        self.assertEqual(r.data["status"], "saved_local")
         conv.refresh_from_db()
         self.assertEqual(conv.state, "operator")
 
@@ -689,6 +689,35 @@ class BusinessAPITests(TestCase):
         )
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + token)
         self.assertEqual(self.read("getCompany").status_code, 401)
+
+    def test_erasure_keeps_unrelated_delivery_and_realtime_in_same_company(self):
+        target = m.Contact.objects.create(company=self.a, phone="+996555000145")
+        neighbor = m.Contact.objects.create(company=self.a, phone="+996555000146")
+        first = m.Conversation.objects.create(company=self.a, contact=target, last_message="remove me")
+        second = m.Conversation.objects.create(company=self.a, contact=neighbor, last_message="keep me")
+        events = {str(event.payload["conversation"]["id"]): event.pk for event in
+                  m.RealtimeEvent.objects.filter(company=self.a, payload__type="conversation.updated")}
+        own = m.Outbox.objects.create(company=self.a, kind="waitlist_offer",
+                                      payload={"phone": target.phone}, idempotency_key="erase-related")
+        keep = m.Outbox.objects.create(company=self.a, kind="waitlist_offer", status="retry",
+                                       payload={"phone": neighbor.phone}, idempotency_key="erase-unrelated")
+        done = m.Outbox.objects.create(company=self.a, kind="waitlist_offer", status="sent",
+                                       payload={"phone": target.phone}, idempotency_key="erase-done")
+        self.assertEqual(self.cmd("eraseContact", str(target.pk)).status_code, 200)
+        own.refresh_from_db(); keep.refresh_from_db(); done.refresh_from_db()
+        self.assertEqual((keep.status, keep.payload), ("retry", {"phone": neighbor.phone}))
+        self.assertEqual((own.status, own.payload), ("cancelled", {}))
+        self.assertEqual((done.status, done.payload), ("sent", {}))
+        self.assertTrue(m.RealtimeEvent.objects.filter(pk=events[str(second.pk)]).exists())
+        self.assertFalse(m.RealtimeEvent.objects.filter(pk=events[str(first.pk)]).exists())
+
+    def test_erasing_contact_without_phone_does_not_match_blank_waitlist_entries(self):
+        contact = m.Contact.objects.create(company=self.a, phone="")
+        wait = m.Waitlist.objects.create(company=self.a, scope="other", position=1,
+                                         contact_phone="", contact_name="Other patient")
+        self.assertEqual(self.cmd("eraseContact", str(contact.pk)).status_code, 200)
+        wait.refresh_from_db()
+        self.assertEqual((wait.status, wait.contact_name), ("waiting", "Other patient"))
 
     def test_erase_contact_removes_transcript_and_messages(self):
         contact = m.Contact.objects.create(
@@ -895,6 +924,23 @@ class ProviderAndInviteTests(TestCase):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertNotIn("Секрет собственника", str(r.data))
 
+    def test_staff_event_feed_agrees_with_calendar_scope(self):
+        lead = m.Lead.objects.create(company=self.a, number=1, title="Assigned", assignee=self.staff)
+        at = timezone.now() + timedelta(days=2)
+        visible = m.Appointment.objects.create(company=self.a, resource=self.resource, lead=lead,
+                                              starts_at=at, ends_at=at + timedelta(minutes=30))
+        m.Appointment.objects.create(company=self.a, resource=self.resource,
+                                     starts_at=at + timedelta(hours=1), ends_at=at + timedelta(hours=2))
+        self.login(self.staff)
+        events = self.client.get("/api/v1/events/", {"after": 0}).data["events"]
+        self.assertEqual([e["appointment"]["id"] for e in events if e["type"] == "appointment.changed"],
+                         [str(visible.pk)])
+        # Authorization is re-evaluated even for older snapshots.
+        lead.assignee = self.owner
+        lead.save(update_fields=["assignee"])
+        events = self.client.get("/api/v1/events/", {"after": 0}).data["events"]
+        self.assertFalse(any(e["type"] in {"lead.created", "appointment.changed"} for e in events))
+
     def test_unconfigured_outbox_never_claims_delivery(self):
         from .tasks import deliver_outbox
 
@@ -915,6 +961,16 @@ class StabilizationRegressionTests(TestCase):
     cmd = BusinessAPITests.cmd
     read = BusinessAPITests.read
     complete_kb = BusinessAPITests.complete_kb
+
+    def test_call_public_schema_contains_only_manual_write_fields(self):
+        from .serializers import CALL_MANUAL, CALL_INTERNAL, serializer_for
+        fields = serializer_for(m.Call)().fields
+        self.assertTrue(CALL_INTERNAL.isdisjoint(fields))
+        self.assertEqual({name for name, field in fields.items() if not field.read_only}, CALL_MANUAL)
+        call = m.Call.objects.create(company=self.a, caller="+996555000184")
+        view = self.client.get(f"/api/v1/calls/{call.pk}/")
+        self.assertEqual(view.status_code, 200)
+        self.assertNotIn("sessionTokenHash", view.data)
 
     def test_accountant_cannot_rewrite_platform_invoice(self):
         now = timezone.now()
@@ -1025,6 +1081,14 @@ class StabilizationRegressionTests(TestCase):
         self.assertEqual(self.cmd("setAppointmentStatus", str(appointment.pk), "cancelled").status_code, 200)
         self.assertEqual(self.cmd("createAppointment", {**data, "startsAt": moved.isoformat()}).status_code, 200)
 
+    @override_settings(DEBUG=False)
+    def test_production_disables_simulation_without_creating_records(self):
+        before = m.Conversation.objects.count()
+        result = self.cmd("simulateClientMessage", {"channel": "widget", "body": "synthetic"})
+        self.assertEqual(result.status_code, 403)
+        self.assertEqual(m.Conversation.objects.count(), before)
+
+    @override_settings(DEBUG=True)
     def test_inbound_chat_takeover_creates_real_lead(self):
         r = self.cmd("simulateClientMessage", {"channel": "widget", "body": "Хочу записаться"})
         self.assertEqual(r.status_code, 200, r.data)

@@ -15,8 +15,9 @@ from rest_framework.views import APIView, exception_handler as drf_exception_han
 from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiTypes
 from . import models as m
 from .auth import cipher, digest, issue_session, requires_mfa
+from .erasure import remove_delivery_state
 from .middleware import set_tenant
-from .serializers import serialize, serializer_for, phone
+from .serializers import CALL_INTERNAL, camel, serialize, serializer_for, phone
 from . import services as s
 
 
@@ -743,9 +744,9 @@ def command(c, name, a):
     if name in ["eraseContact", "eraseByPhone"]:
         s.demand(c, "owner")
         contact = (
-            s.obj(c, m.Contact, a[0])
+            s.obj(c, m.Contact, a[0], True)
             if name == "eraseContact"
-            else m.Contact.objects.filter(company=c.company, phone=phone(a[0])).first()
+            else m.Contact.objects.select_for_update().filter(company=c.company, phone=phone(a[0])).first()
         )
         if not contact:
             raise NotFound()
@@ -759,16 +760,14 @@ def command(c, name, a):
         m.Conversation.objects.filter(company=c.company, contact=contact).update(
             last_message="", dialog_state={}
         )
-        m.Waitlist.objects.filter(
-            company=c.company, contact_phone=contact.phone
-        ).update(contact_name="", contact_phone="", status="removed")
-        m.Ticket.objects.filter(company=c.company, contact_phone=contact.phone).update(
-            contact_name="", contact_phone=""
-        )
-        m.Outbox.objects.filter(
-            company=c.company, status__in=["pending", "retry", "unconfigured"]
-        ).update(payload={}, status="cancelled")
-        m.RealtimeEvent.objects.filter(company=c.company).delete()
+        remove_delivery_state(c.company, contact)
+        if contact.phone:
+            m.Waitlist.objects.filter(
+                company=c.company, contact_phone=contact.phone
+            ).update(contact_name="", contact_phone="", status="removed")
+            m.Ticket.objects.filter(company=c.company, contact_phone=contact.phone).update(
+                contact_name="", contact_phone=""
+            )
         for lead in m.Lead.objects.filter(company=c.company, contact=contact):
             lead.events.update(before=None, after=None, comment="")
         s.audit(c, "contact.erase", contact.pk)
@@ -1201,6 +1200,9 @@ def command(c, name, a):
     ]:
         return chat_command(c, name, a)
     if name == "simulateClientMessage":
+        from django.conf import settings
+        if not settings.DEBUG:
+            raise PermissionDenied("Симуляция доступна только для локальной разработки.")
         s.demand(c, "ops")
         data = a[0]
         conv = (
@@ -1305,7 +1307,8 @@ def chat_command(c, name, a):
             author="operator",
             author_id=str(c.user.pk),
             body=text,
-            status="sent",
+            # Stored in the operator history; no visitor transport exists yet.
+            status="saved_local",
         )
         conv.state = "operator"
         conv.assignee = c.user
@@ -1661,6 +1664,21 @@ class AcceptInvitationView(APIView):
         return Response({"next": "/login"}, status=201)
 
 
+def staff_realtime_objects(c, events):
+    """Resolve access using the same *current* CRM/calendar scopes as normal reads."""
+    models_by_key = {"lead": m.Lead, "call": m.Call, "conversation": m.Conversation,
+                     "appointment": m.Appointment}
+    ids = {key: set() for key in models_by_key}
+    for event in events:
+        for key in models_by_key:
+            obj = event.payload.get(key)
+            if isinstance(obj, dict) and obj.get("id"):
+                ids[key].add(obj["id"])
+    return {key: {str(pk) for pk in s.rows(c, model).filter(pk__in=ids[key])
+                  .values_list("pk", flat=True)} if ids[key] else set()
+            for key, model in models_by_key.items()}
+
+
 @extend_schema(responses=OpenApiTypes.OBJECT)
 class EventsView(APIView):
     def get(self, request):
@@ -1676,23 +1694,23 @@ class EventsView(APIView):
             raise ValidationError("Неверный курсор.")
         events = list(qs.filter(id__gt=after).order_by("id")[:100])
         visible = []
+        allowed = staff_realtime_objects(c, events) if c.member.role == "staff" else {}
         for event in events:
             payload = event.payload
             kind = payload.get("type", "")
             if c.member.role == "accountant" and kind != "notification":
                 continue
             if c.member.role == "staff":
-                entity = (
-                    payload.get("lead")
-                    or payload.get("conversation")
-                    or payload.get("call")
-                )
-                if entity and entity.get("assigneeId") != str(c.user.pk):
-                    continue
-                # Notifications are rechecked against their actual recipient.
-                if kind == "message.created" and payload.get("conversation", {}).get(
-                    "assigneeId"
-                ) != str(c.user.pk):
+                key = {"lead.created": "lead", "lead.updated": "lead", "call.created": "call",
+                       "conversation.updated": "conversation", "message.created": "conversation",
+                       "appointment.changed": "appointment"}.get(kind)
+                if key:
+                    entity = payload.get(key) or {}
+                    if entity.get("id") not in allowed[key]:
+                        continue
+                    if key != "appointment" and entity.get("assigneeId") != str(c.user.pk):
+                        continue
+                elif kind not in {"waitlist.changed", "company.ai_mode", "notification"}:
                     continue
             if kind == "notification":
                 if (
@@ -1703,6 +1721,10 @@ class EventsView(APIView):
                     .exists()
                 ):
                     continue
+            if kind == "call.created" and isinstance(payload.get("call"), dict):
+                # Events persisted before the serializer change may carry old fields.
+                private = CALL_INTERNAL | {camel(field) for field in CALL_INTERNAL}
+                payload = {**payload, "call": {k: v for k, v in payload["call"].items() if k not in private}}
             visible.append(payload)
         return Response(
             {"cursor": events[-1].id if events else after, "events": visible}

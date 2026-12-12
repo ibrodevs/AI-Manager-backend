@@ -188,14 +188,24 @@ class DomainSerializer(serializers.ModelSerializer):
         return data
 
 
+# Credential material and gateway bookkeeping are not business-domain fields.
+CALL_INTERNAL = {"session_token_hash", "session_expires_at", "lease_expires_at", "trunk_id", "last_sequence"}
+CALL_MANUAL = {"contact", "assignee", "rating", "rating_reason", "flags", "callback_done_at"}
+
+
 def serializer_for(model, readonly=()):
+    exclude = (["company", "created_by"] if model is m.Contact else
+               ["company"] if issubclass(model, m.TenantModel) else [])
+    if model is m.Call:
+        exclude = [*exclude, *sorted(CALL_INTERNAL)]
+        readonly = sorted({f.name for f in model._meta.fields} - set(exclude) - CALL_MANUAL)
+
     meta = type(
         "Meta",
         (),
         {
             "model": model,
-            "exclude": (["company", "created_by"] if model is m.Contact else
-                        ["company"] if issubclass(model, m.TenantModel) else []),
+            "exclude": exclude,
             "read_only_fields": ["id", "created_at", *readonly],
         },
     )

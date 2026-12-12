@@ -36,6 +36,8 @@ jobs:
       - run: python manage.py test core --noinput
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py spectacular --file /tmp/openapi.yaml --validate --fail-on-warn
+      - name: Reject a stale checked-in API contract
+        run: diff -u openapi.yaml /tmp/openapi.yaml
 
   voice:
     runs-on: ubuntu-latest
