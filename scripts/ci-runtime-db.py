@@ -19,3 +19,12 @@ with psycopg.connect(url) as conn:
     conn.execute("GRANT USAGE ON SCHEMA public TO allmanager_runtime")
     conn.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO allmanager_runtime")
     conn.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO allmanager_runtime")
+
+    worker=conn.execute("SELECT rolsuper,rolcreaterole,rolcreatedb,rolbypassrls FROM pg_roles WHERE rolname='allmanager_worker'").fetchone()
+    if not worker:
+        conn.execute("CREATE ROLE allmanager_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'ci-worker-only'")
+    elif any(worker):
+        raise SystemExit("Existing CI worker is privileged; refusing to alter it.")
+    conn.execute("GRANT USAGE ON SCHEMA public TO allmanager_worker")
+    conn.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO allmanager_worker")
+    conn.execute("GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO allmanager_worker")

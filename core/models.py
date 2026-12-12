@@ -395,7 +395,7 @@ class Conversation(TenantModel):
     channel = models.CharField(
         max_length=20,
         default="widget",
-        choices=choices("widget telegram whatsapp instagram facebook phone"),
+        choices=choices("widget telegram whatsapp instagram facebook vk phone"),
     )
     external_id = models.CharField(max_length=200, blank=True)
     state = models.CharField(
@@ -733,3 +733,11 @@ from .business_calendar_models import (  # noqa: E402,F401
 from .business_clinic_models import (  # noqa: E402,F401
     ClinicSpecialty, ClinicRoom, ClinicDistrict, ClinicDoctor, ClinicPolicy, ClinicTicket, ClinicWait, ClinicEvent,
 )
+
+# Stage 4 communications: Django discovers models through the core app namespace.
+from .communications import models_delivery  # noqa: E402,F401
+from .communications import models_phone  # noqa: E402,F401
+from .communications import models_inbox  # noqa: E402,F401
+from .communications import models_widget  # noqa: E402,F401
+from .communications import models_channels  # noqa: E402,F401
+from .communications import models_sync  # noqa: E402,F401

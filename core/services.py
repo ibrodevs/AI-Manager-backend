@@ -343,9 +343,11 @@ def assistant(ctx):
 
 
 @transaction.atomic
-def new_lead(ctx, data, source="manual", source_id=None, *, staff_manual=False):
+def new_lead(ctx, data, source="manual", source_id=None, *, staff_manual=False, staff_chat=False):
     if not is_service(ctx):
-        demand(ctx, "ops" if staff_manual and source == "manual" else "edit_ops")
+        # The scoped Inbox command verifies and locks staff's conversation
+        # before intentionally permitting creation under this trusted flag.
+        demand(ctx, "ops" if staff_manual and source == "manual" or staff_chat and source == "chat" else "edit_ops")
     company = m.Company.objects.select_for_update().get(pk=ctx.company.pk)
     contact = None
     if data.get("phone"):

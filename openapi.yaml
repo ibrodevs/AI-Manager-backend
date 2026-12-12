@@ -2617,6 +2617,1520 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/communications/channels/:
+    get:
+      operationId: stage4_channels_list
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/channels/{provider}/:
+    get:
+      operationId: api_v1_communications_channels_retrieve
+      parameters:
+      - in: path
+        name: provider
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    put:
+      operationId: api_v1_communications_channels_update
+      parameters:
+      - in: path
+        name: provider
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ConnectionInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ConnectionInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: api_v1_communications_channels_destroy
+      parameters:
+      - in: path
+        name: provider
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/communications/channels/webhooks/{company_id}/{binding_id}/:
+    get:
+      operationId: api_v1_communications_channels_webhooks_retrieve
+      parameters:
+      - in: path
+        name: binding_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: ''
+    post:
+      operationId: api_v1_communications_channels_webhooks_create
+      parameters:
+      - in: path
+        name: binding_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      responses:
+        '200':
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: ''
+  /api/v1/communications/inbox/:
+    get:
+      operationId: communications_inbox_list
+      parameters:
+      - in: query
+        name: assigneeId
+        schema:
+          type: string
+      - in: query
+        name: channel
+        schema:
+          type: string
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: scope
+        schema:
+          type: string
+      - in: query
+        name: search
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+      - in: query
+        name: unread
+        schema:
+          type: string
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/inbox/{id}/:
+    get:
+      operationId: communications_inbox_detail
+      parameters:
+      - in: query
+        name: before
+        schema:
+          type: string
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/inbox/{id}/action/:
+    post:
+      operationId: api_v1_communications_inbox_action_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InboxActionInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/InboxActionInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/InboxActionInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/inbox/{id}/files/{file_id}/:
+    get:
+      operationId: api_v1_communications_inbox_files_retrieve
+      parameters:
+      - in: path
+        name: file_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/communications/inbox/{id}/lead/:
+    post:
+      operationId: api_v1_communications_inbox_lead_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InboxLeadInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/InboxLeadInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/InboxLeadInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/inbox/{id}/read/:
+    post:
+      operationId: api_v1_communications_inbox_read_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InboxReadInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/InboxReadInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/InboxReadInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/communications/inbox/{id}/reply/:
+    post:
+      operationId: api_v1_communications_inbox_reply_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InboxReplyInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/InboxReplyInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/InboxReplyInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/inbox/assignees/:
+    get:
+      operationId: api_v1_communications_inbox_assignees_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/notifications/:
+    get:
+      operationId: api_v1_communications_notifications_list
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FeedItem'
+          description: ''
+    patch:
+      operationId: api_v1_communications_notifications_partial_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSeenInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSeenInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSeenInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/communications/notifications/history/:
+    get:
+      operationId: api_v1_communications_notifications_history_list
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HistoryState'
+          description: ''
+  /api/v1/communications/notifications/preferences/:
+    get:
+      operationId: api_v1_communications_notifications_preferences_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsState'
+          description: ''
+    put:
+      operationId: api_v1_communications_notifications_preferences_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberSetting'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MemberSetting'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MemberSetting'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsState'
+          description: ''
+  /api/v1/communications/notifications/rules/:
+    put:
+      operationId: api_v1_communications_notifications_rules_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleSetting'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RuleSetting'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RuleSetting'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsState'
+          description: ''
+  /api/v1/communications/phone/calls/:
+    get:
+      operationId: communications_phone_journal
+      parameters:
+      - in: query
+        name: assigneeId
+        schema:
+          type: integer
+          minimum: 1
+      - in: query
+        name: branchId
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: direction
+        schema:
+          enum:
+          - inbound
+          - outbound
+          - unknown
+          type: string
+          minLength: 1
+        description: |-
+          * `inbound` - inbound
+          * `outbound` - outbound
+          * `unknown` - unknown
+      - in: query
+        name: disposition
+        schema:
+          enum:
+          - missed
+          - failed
+          - transferred
+          - completed
+          - ongoing
+          - unknown
+          type: string
+          minLength: 1
+        description: |-
+          * `missed` - missed
+          * `failed` - failed
+          * `transferred` - transferred
+          * `completed` - completed
+          * `ongoing` - ongoing
+          * `unknown` - unknown
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+      - in: query
+        name: offset
+        schema:
+          type: integer
+          maximum: 100000
+          minimum: 0
+      - in: query
+        name: search
+        schema:
+          type: string
+          maxLength: 100
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/calls/{id}/:
+    get:
+      operationId: api_v1_communications_phone_calls_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    patch:
+      operationId: api_v1_communications_phone_calls_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUpdateCall'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedUpdateCall'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedUpdateCall'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/calls/{id}/callback/:
+    post:
+      operationId: api_v1_communications_phone_calls_callback_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/calls/{id}/notes/:
+    post:
+      operationId: api_v1_communications_phone_calls_notes_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Note'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Note'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Note'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/calls/{id}/recordings/{recording}/:
+    get:
+      operationId: api_v1_communications_phone_calls_recordings_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: recording
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/communications/phone/calls/export/:
+    get:
+      operationId: api_v1_communications_phone_calls_export_retrieve
+      parameters:
+      - in: query
+        name: assigneeId
+        schema:
+          type: integer
+          minimum: 1
+      - in: query
+        name: branchId
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: direction
+        schema:
+          enum:
+          - inbound
+          - outbound
+          - unknown
+          type: string
+          minLength: 1
+        description: |-
+          * `inbound` - inbound
+          * `outbound` - outbound
+          * `unknown` - unknown
+      - in: query
+        name: disposition
+        schema:
+          enum:
+          - missed
+          - failed
+          - transferred
+          - completed
+          - ongoing
+          - unknown
+          type: string
+          minLength: 1
+        description: |-
+          * `missed` - missed
+          * `failed` - failed
+          * `transferred` - transferred
+          * `completed` - completed
+          * `ongoing` - ongoing
+          * `unknown` - unknown
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+      - in: query
+        name: offset
+        schema:
+          type: integer
+          maximum: 100000
+          minimum: 0
+      - in: query
+        name: search
+        schema:
+          type: string
+          maxLength: 100
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/fixture/calls/{id}/audio/:
+    post:
+      operationId: api_v1_communications_phone_fixture_calls_audio_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AudioInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/fixture/events/:
+    post:
+      operationId: api_v1_communications_phone_fixture_events_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalEvent'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LocalEvent'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LocalEvent'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/fixture/route/:
+    post:
+      operationId: api_v1_communications_phone_fixture_route_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalRoute'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LocalRoute'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LocalRoute'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/gateway/events/:
+    post:
+      operationId: api_v1_communications_phone_gateway_events_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Lifecycle'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Lifecycle'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Lifecycle'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/gateway/route/:
+    post:
+      operationId: api_v1_communications_phone_gateway_route_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Routing'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Routing'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Routing'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/policies/:
+    get:
+      operationId: api_v1_communications_phone_policies_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/phone/policies/{id}/:
+    put:
+      operationId: api_v1_communications_phone_policies_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Policy'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Policy'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Policy'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/sync/:
+    get:
+      operationId: stage4_sync_list
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/sync/{key}/:
+    get:
+      operationId: api_v1_communications_sync_retrieve
+      parameters:
+      - in: path
+        name: key
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    put:
+      operationId: api_v1_communications_sync_update
+      parameters:
+      - in: path
+        name: key
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Setup'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Setup'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Setup'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: api_v1_communications_sync_destroy
+      parameters:
+      - in: path
+        name: key
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/communications/sync/{key}/attempts/:
+    post:
+      operationId: api_v1_communications_sync_attempts_create
+      parameters:
+      - in: path
+        name: key
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttemptInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AttemptInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttemptInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/sync/{key}/mappings/:
+    post:
+      operationId: api_v1_communications_sync_mappings_create
+      parameters:
+      - in: path
+        name: key
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MappingInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MappingInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MappingInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/sync/{key}/mappings/{id}/:
+    delete:
+      operationId: api_v1_communications_sync_mappings_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: key
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/communications/sync/{key}/mappings/{id}/review/:
+    post:
+      operationId: api_v1_communications_sync_mappings_review_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: key
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Decision'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Decision'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/sync/{key}/sources/:
+    get:
+      operationId: api_v1_communications_sync_sources_retrieve
+      parameters:
+      - in: path
+        name: key
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/widget/availability/:
+    post:
+      operationId: communications_widget_availability
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvailabilityInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AvailabilityInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AvailabilityInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/widget/public/{public_id}/:
+    get:
+      operationId: communications_widget_public_metadata
+      parameters:
+      - in: path
+        name: public_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/widget/public/{public_id}/files/{obj}/:
+    get:
+      operationId: communications_widget_public_file
+      parameters:
+      - in: path
+        name: obj
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: public_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/communications/widget/public/{public_id}/finish/:
+    post:
+      operationId: communications_widget_public_finish
+      parameters:
+      - in: path
+        name: public_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '204':
+          description: No response body
+  /api/v1/communications/widget/public/{public_id}/history/:
+    get:
+      operationId: communications_widget_public_history
+      parameters:
+      - in: path
+        name: public_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/widget/public/{public_id}/logo/:
+    get:
+      operationId: communications_widget_public_logo
+      parameters:
+      - in: path
+        name: public_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/communications/widget/public/{public_id}/messages/:
+    post:
+      operationId: communications_widget_public_message
+      parameters:
+      - in: path
+        name: public_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MessageInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/widget/public/{public_id}/receipt/:
+    post:
+      operationId: communications_widget_public_receipt
+      parameters:
+      - in: path
+        name: public_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiptInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReceiptInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/widget/public/{public_id}/session/:
+    post:
+      operationId: communications_widget_public_session
+      parameters:
+      - in: path
+        name: public_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SessionInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/widget/settings/:
+    get:
+      operationId: communications_widget_settings
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    patch:
+      operationId: communications_widget_settings_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSettingsInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSettingsInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSettingsInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/communications/worker/health/:
+    get:
+      operationId: api_v1_communications_worker_health_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerState'
+          description: ''
   /api/v1/contacts/:
     get:
       operationId: api_v1_contacts_list
@@ -4973,6 +6487,22 @@ paths:
           description: ''
 components:
   schemas:
+    ActionEnum:
+      enum:
+      - assign
+      - take
+      - transfer
+      - release
+      - close
+      - reopen
+      type: string
+      description: |-
+        * `assign` - assign
+        * `take` - take
+        * `transfer` - transfer
+        * `release` - release
+        * `close` - close
+        * `reopen` - reopen
     ApplicabilityInput:
       type: object
       properties:
@@ -4987,6 +6517,30 @@ components:
       required:
       - field
       - notApplicable
+    AttemptInput:
+      type: object
+      properties:
+        mappingId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        expectedRevision:
+          type: integer
+          minimum: 1
+      required:
+      - eventId
+      - expectedRevision
+      - mappingId
+    AudioInput:
+      type: object
+      properties:
+        audio:
+          type: string
+          format: uri
+      required:
+      - audio
     AuditPage:
       type: object
       properties:
@@ -5041,6 +6595,13 @@ components:
       - entity
       - id
       - ip
+    AvailabilityInput:
+      type: object
+      properties:
+        active:
+          type: boolean
+      required:
+      - active
     BookingInput:
       type: object
       properties:
@@ -5795,7 +7356,7 @@ components:
           type: string
           maxLength: 1000
         mode:
-          $ref: '#/components/schemas/ModeEnum'
+          $ref: '#/components/schemas/ConfigurationInputModeEnum'
       required:
       - additionalLanguages
       - answerStyle
@@ -5811,6 +7372,48 @@ components:
       - stopTopics
       - tone
       - voice
+    ConfigurationInputModeEnum:
+      enum:
+      - leads
+      - consultation
+      - booking
+      - semi
+      - human
+      - 'off'
+      type: string
+      description: |-
+        * `leads` - leads
+        * `consultation` - consultation
+        * `booking` - booking
+        * `semi` - semi
+        * `human` - human
+        * `off` - off
+    ConnectionInput:
+      type: object
+      properties:
+        accountId:
+          type: string
+          pattern: ^[1-9][0-9]{0,39}$
+        token:
+          type: string
+          writeOnly: true
+          pattern: ^[A-Za-z0-9_:.|+/-]{12,800}$
+        verificationSecret:
+          type: string
+          writeOnly: true
+          pattern: ^[A-Za-z0-9_.:\-]{16,160}$
+        signingSecret:
+          type: string
+          writeOnly: true
+          pattern: ^[A-Za-z0-9_.:\-]{16,160}$
+        confirmationCode:
+          type: string
+          writeOnly: true
+          pattern: ^[A-Za-z0-9_\-]{3,160}$
+      required:
+      - accountId
+      - token
+      - verificationSecret
     ConnectionPlanInput:
       type: object
       properties:
@@ -5908,16 +7511,53 @@ components:
         * `KZT` - KZT
         * `RUB` - RUB
         * `USD` - USD
+    Decision:
+      type: object
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 1
+        remoteVersion:
+          oneOf:
+          - type: string
+            pattern: ^[A-Za-z0-9_."-]{1,120}$
+          - type: string
+            maxLength: 0
+      required:
+      - expectedRevision
+      - remoteVersion
     DepartmentInput:
       type: object
       properties:
         roles:
           type: array
           items:
-            $ref: '#/components/schemas/RolesEnum'
+            $ref: '#/components/schemas/DepartmentInputRolesEnum'
           maxItems: 5
       required:
       - roles
+    DepartmentInputRolesEnum:
+      enum:
+      - sales
+      - moderator
+      - support
+      - finance
+      - engineer
+      type: string
+      description: |-
+        * `sales` - sales
+        * `moderator` - moderator
+        * `support` - support
+        * `finance` - finance
+        * `engineer` - engineer
+    DirectionEnum:
+      enum:
+      - inbound
+      - outbound
+      type: string
+      description: |-
+        * `inbound` - inbound
+        * `outbound` - outbound
     EntryInput:
       type: object
       properties:
@@ -6053,6 +7693,35 @@ components:
       - id
       - question
       - short_answer
+    FeedItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        event:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        href:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - body
+      - createdAt
+      - event
+      - href
+      - id
+      - readAt
+      - title
     FileInput:
       type: object
       properties:
@@ -6061,6 +7730,39 @@ components:
           format: uri
       required:
       - file
+    HistoryState:
+      type: object
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        event:
+          type: string
+        channel:
+          type: string
+        status:
+          type: string
+        attempts:
+          type: integer
+        resultCode:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        transitions:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+      required:
+      - attempts
+      - channel
+      - event
+      - eventId
+      - resultCode
+      - status
+      - transitions
+      - updatedAt
     Identifier:
       type: object
       properties:
@@ -6069,6 +7771,51 @@ components:
           maxLength: 254
       required:
       - identifier
+    InboxActionInput:
+      type: object
+      properties:
+        action:
+          $ref: '#/components/schemas/ActionEnum'
+        assigneeId:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+      required:
+      - action
+    InboxLeadInput:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+      required:
+      - title
+    InboxReadInput:
+      type: object
+      properties:
+        through:
+          type: string
+          format: uuid
+      required:
+      - through
+    InboxReplyInput:
+      type: object
+      properties:
+        idempotencyKey:
+          type: string
+          maxLength: 80
+        body:
+          type: string
+          default: ''
+          maxLength: 4000
+        attachments:
+          type: array
+          items:
+            type: string
+            format: uri
+      required:
+      - idempotencyKey
     InvitationAccepted:
       type: object
       properties:
@@ -6414,6 +8161,100 @@ components:
         * `offered` - offered
         * `taken` - taken
         * `cancelled` - cancelled
+    Lifecycle:
+      type: object
+      properties:
+        dialed:
+          type: string
+          maxLength: 20
+        trunkId:
+          type: string
+          maxLength: 80
+        externalId:
+          type: string
+          maxLength: 100
+          pattern: ^[A-Za-z0-9_.:@+/-]+$
+        pool:
+          allOf:
+          - $ref: '#/components/schemas/PoolEnum'
+          default: work
+        eventId:
+          type: string
+          maxLength: 105
+          pattern: ^[A-Za-z0-9_.:-]+$
+        event:
+          $ref: '#/components/schemas/PhoneLifecycleEventEnum'
+        sequence:
+          type: integer
+          maximum: 2000000
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+      required:
+      - dialed
+      - event
+      - eventId
+      - externalId
+      - sequence
+      - trunkId
+    LocalEvent:
+      type: object
+      properties:
+        externalId:
+          type: string
+          maxLength: 100
+          pattern: ^[A-Za-z0-9_.:@+/-]+$
+        pool:
+          allOf:
+          - $ref: '#/components/schemas/PoolEnum'
+          default: work
+        eventId:
+          type: string
+          maxLength: 105
+          pattern: ^[A-Za-z0-9_.:-]+$
+        event:
+          $ref: '#/components/schemas/PhoneLifecycleEventEnum'
+        sequence:
+          type: integer
+          maximum: 2000000
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        numberId:
+          type: string
+          format: uuid
+      required:
+      - event
+      - eventId
+      - externalId
+      - numberId
+      - sequence
+    LocalRoute:
+      type: object
+      properties:
+        externalId:
+          type: string
+          maxLength: 100
+          pattern: ^[A-Za-z0-9_.:@+/-]+$
+        caller:
+          type: string
+          maxLength: 20
+        pool:
+          allOf:
+          - $ref: '#/components/schemas/PoolEnum'
+          default: work
+        direction:
+          allOf:
+          - $ref: '#/components/schemas/DirectionEnum'
+          default: inbound
+        numberId:
+          type: string
+          format: uuid
+      required:
+      - externalId
+      - numberId
     LoginInput:
       type: object
       properties:
@@ -6453,6 +8294,25 @@ components:
       required:
       - challengeId
       - otp
+    MappingInput:
+      type: object
+      properties:
+        localId:
+          type: string
+          format: uuid
+        remoteId:
+          type: string
+          maxLength: 120
+          pattern: ^[A-Za-z0-9_.@-]{1,120}$
+        remoteVersion:
+          oneOf:
+          - type: string
+            pattern: ^[A-Za-z0-9_."-]{1,120}$
+          - type: string
+            maxLength: 0
+      required:
+      - localId
+      - remoteId
     MappingUpload:
       type: object
       properties:
@@ -6558,22 +8418,34 @@ components:
       - serviceIds
       - transferPhone
       - userId
-    ModeEnum:
-      enum:
-      - leads
-      - consultation
-      - booking
-      - semi
-      - human
-      - 'off'
-      type: string
-      description: |-
-        * `leads` - leads
-        * `consultation` - consultation
-        * `booking` - booking
-        * `semi` - semi
-        * `human` - human
-        * `off` - off
+    MemberSetting:
+      type: object
+      properties:
+        event:
+          $ref: '#/components/schemas/NotificationEventEnum'
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationChannelEnum'
+          maxItems: 5
+      required:
+      - channels
+      - event
+    MessageInput:
+      type: object
+      properties:
+        clientEventId:
+          type: string
+          format: uuid
+        body:
+          type: string
+          maxLength: 2000
+        file:
+          type: string
+          format: uri
+          nullable: true
+      required:
+      - clientEventId
     NewPassword:
       type: object
       properties:
@@ -6588,6 +8460,66 @@ components:
       required:
       - currentPassword
       - password
+    Note:
+      type: object
+      properties:
+        text:
+          type: string
+          maxLength: 1000
+          minLength: 2
+      required:
+      - text
+    NotificationChannelEnum:
+      enum:
+      - in_app
+      - email
+      - telegram
+      - sms
+      - push
+      type: string
+      description: |-
+        * `in_app` - in_app
+        * `email` - email
+        * `telegram` - telegram
+        * `sms` - sms
+        * `push` - push
+    NotificationEventEnum:
+      enum:
+      - lead.new
+      - call.new
+      - call.missed
+      - inbox.idle
+      - message.new
+      - staff.assigned
+      - appointment.created
+      - appointment.moved
+      - appointment.cancelled
+      - appointment.reminder
+      - ticket.released
+      - moderation.status
+      - integration.error
+      - limit.reached
+      - system
+      type: string
+      description: |-
+        * `lead.new` - lead.new
+        * `call.new` - call.new
+        * `call.missed` - call.missed
+        * `inbox.idle` - inbox.idle
+        * `message.new` - message.new
+        * `staff.assigned` - staff.assigned
+        * `appointment.created` - appointment.created
+        * `appointment.moved` - appointment.moved
+        * `appointment.cancelled` - appointment.cancelled
+        * `appointment.reminder` - appointment.reminder
+        * `ticket.released` - ticket.released
+        * `moderation.status` - moderation.status
+        * `integration.error` - integration.error
+        * `limit.reached` - limit.reached
+        * `system` - system
+    NullEnum:
+      enum:
+      - null
     OptionalSecret:
       type: object
       properties:
@@ -7396,6 +9328,16 @@ components:
           type: string
           format: uuid
           nullable: true
+    PatchedSeenInput:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+          minItems: 1
     PatchedService:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -7442,6 +9384,38 @@ components:
         branch_ids: {}
         active:
           type: boolean
+    PatchedSettingsInput:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        origins:
+          type: array
+          items:
+            type: string
+            maxLength: 260
+          maxItems: 12
+        name:
+          type: string
+          maxLength: 80
+        greeting:
+          type: string
+          maxLength: 350
+        primaryColor:
+          type: string
+          pattern: ^#[a-fA-F0-9]{6}$
+        showLogo:
+          type: boolean
+        privacyUrl:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 360
+          - type: string
+            maxLength: 0
+        fallbackText:
+          type: string
+          maxLength: 300
     PatchedStaff:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -7471,6 +9445,53 @@ components:
           type: string
           format: uuid
           nullable: true
+    PatchedUpdateCall:
+      type: object
+      properties:
+        assigneeId:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+        contactId:
+          type: string
+          format: uuid
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+          maxItems: 15
+        rating:
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/RatingEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        ratingReason:
+          type: string
+          maxLength: 200
+    PhoneLifecycleEventEnum:
+      enum:
+      - answered
+      - transfer_started
+      - transferred
+      - completed
+      - missed
+      - failed
+      - voicemail
+      - callback
+      type: string
+      description: |-
+        * `answered` - answered
+        * `transfer_started` - transfer_started
+        * `transferred` - transferred
+        * `completed` - completed
+        * `missed` - missed
+        * `failed` - failed
+        * `voicemail` - voicemail
+        * `callback` - callback
     PhotoInput:
       type: object
       properties:
@@ -7491,6 +9512,35 @@ components:
       required:
       - roles
       - tenantAccessGranted
+    Policy:
+      type: object
+      properties:
+        pool:
+          allOf:
+          - $ref: '#/components/schemas/PoolEnum'
+          default: work
+        mode:
+          $ref: '#/components/schemas/PolicyModeEnum'
+        operatorId:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+        maxQueue:
+          type: integer
+          maximum: 40
+          minimum: 0
+          default: 8
+        assetRef:
+          oneOf:
+          - type: string
+            maxLength: 80
+            pattern: ^[A-Za-z0-9_.-]+$
+          - type: string
+            maxLength: 0
+      required:
+      - mode
     PolicyInput:
       type: object
       properties:
@@ -7510,6 +9560,28 @@ components:
       - bufferAfterMin
       - bufferBeforeMin
       - changeNoticeMin
+    PolicyModeEnum:
+      enum:
+      - operator
+      - ivr
+      - message
+      - voicemail
+      - callback
+      type: string
+      description: |-
+        * `operator` - operator
+        * `ivr` - ivr
+        * `message` - message
+        * `voicemail` - voicemail
+        * `callback` - callback
+    PoolEnum:
+      enum:
+      - work
+      - demo
+      type: string
+      description: |-
+        * `work` - work
+        * `demo` - demo
     PriceTypeEnum:
       enum:
       - exact
@@ -7579,6 +9651,25 @@ components:
             maxLength: 300
       required:
       - fields
+    RatingEnum:
+      enum:
+      - -1
+      - 1
+      type: integer
+      description: |-
+        * `-1` - -1
+        * `1` - 1
+    ReceiptInput:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 30
+      required:
+      - ids
     RefreshInput:
       type: object
       properties:
@@ -7697,20 +9788,83 @@ components:
         * `admin` - admin
         * `staff` - staff
         * `accountant` - accountant
-    RolesEnum:
+    Routing:
+      type: object
+      properties:
+        dialed:
+          type: string
+          maxLength: 20
+        trunkId:
+          type: string
+          maxLength: 80
+        externalId:
+          type: string
+          maxLength: 100
+          pattern: ^[A-Za-z0-9_.:@+/-]+$
+        caller:
+          type: string
+          maxLength: 20
+        pool:
+          allOf:
+          - $ref: '#/components/schemas/PoolEnum'
+          default: work
+        direction:
+          allOf:
+          - $ref: '#/components/schemas/DirectionEnum'
+          default: inbound
+      required:
+      - dialed
+      - externalId
+      - trunkId
+    RuleSetting:
+      type: object
+      properties:
+        event:
+          $ref: '#/components/schemas/NotificationEventEnum'
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationChannelEnum'
+          maxItems: 5
+        enabled:
+          type: boolean
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuleSettingRolesEnum'
+          maxItems: 4
+        recipients:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          maxItems: 100
+        title:
+          type: string
+          maxLength: 160
+        body:
+          type: string
+          maxLength: 1000
+      required:
+      - body
+      - channels
+      - enabled
+      - event
+      - recipients
+      - roles
+      - title
+    RuleSettingRolesEnum:
       enum:
-      - sales
-      - moderator
-      - support
-      - finance
-      - engineer
+      - owner
+      - admin
+      - staff
+      - accountant
       type: string
       description: |-
-        * `sales` - sales
-        * `moderator` - moderator
-        * `support` - support
-        * `finance` - finance
-        * `engineer` - engineer
+        * `owner` - owner
+        * `admin` - admin
+        * `staff` - staff
+        * `accountant` - accountant
     ScheduleInput:
       type: object
       properties:
@@ -7768,6 +9922,61 @@ components:
       - id
       - name
       - price_type
+    SessionInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 80
+        consent:
+          type: boolean
+        nonce:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]{32,85}$
+      required:
+      - consent
+      - nonce
+    SettingsState:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        channels:
+          type: object
+          additionalProperties: {}
+        rules:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        recipients:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        canManage:
+          type: boolean
+        accountOptOut:
+          type: boolean
+      required:
+      - accountOptOut
+      - canManage
+      - channels
+      - events
+      - recipients
+      - rules
+    Setup:
+      type: object
+      properties:
+        target:
+          type: string
+          maxLength: 120
+          pattern: ^[A-Za-z0-9_@.+-]{1,120}$
+      required:
+      - target
     SlotResult:
       type: object
       properties:
@@ -8135,6 +10344,18 @@ components:
       - revision
       - steps
       - template
+    WorkerState:
+      type: object
+      properties:
+        state:
+          type: string
+        checkedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - checkedAt
+      - state
     CoreApiError:
       type: object
       required:

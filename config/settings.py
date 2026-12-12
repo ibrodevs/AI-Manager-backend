@@ -119,7 +119,7 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "ALL-менеджер API",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
-    "ENUM_NAME_OVERRIDES": {"BusinessAssistantLanguageEnum": "core.business_onboarding.LANGUAGES"},
+    "ENUM_NAME_OVERRIDES": {"BusinessAssistantLanguageEnum": "core.business_onboarding.LANGUAGES", "NotificationChannelEnum": "core.communications.notifications.CHANNELS", "NotificationEventEnum": "core.communications.notifications.EVENTS", "PhoneLifecycleEventEnum": "core.communications.phone.OUTCOME"},
     "POSTPROCESSING_HOOKS": [
         "drf_spectacular.hooks.postprocess_schema_enums",
         "core.schema.document_error_envelope",
@@ -239,3 +239,6 @@ ALLOW_DEMO_PASSWORD_LOGIN = DEBUG and os.getenv("ALLOW_DEMO_PASSWORD_LOGIN", "0"
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "")
+
+# Explicit default-off gates. A configured credential is not consent to send.
+COMMUNICATIONS_OUTBOUND_ENABLED = os.environ.get("COMMUNICATIONS_OUTBOUND_ENABLED", "0") == "1"

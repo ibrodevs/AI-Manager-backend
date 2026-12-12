@@ -21,6 +21,9 @@ jobs:
       DJANGO_DEBUG: '1'
       STAGE2_SYNTHETIC_ONLY: '1'
       STAGE3_SYNTHETIC_ONLY: '1'
+      STAGE4_SYNTHETIC_ONLY: '1'
+      STAGE4_WIDGET_ORIGIN: http://127.0.0.1:4311
+      COMMUNICATIONS_OUTBOUND_ENABLED: '0'
       PROVISION_PASSWORD: local-e2e-password-only
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/stage3_business
     steps:
@@ -50,6 +53,7 @@ jobs:
           python manage.py migrate --noinput
           python manage.py seed_core_fixture --include-platform
           python manage.py seed_business_fixture
+          python manage.py seed_communications_fixture
           python scripts/ci-runtime-db.py
           DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business python manage.py check_runtime_db
       - name: Confirm a single slot across 50 ordinary concurrent bookings
@@ -64,6 +68,16 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for n in $(seq 1 40); do if curl -fsS http://127.0.0.1:8088/ready/ >/dev/null; then break; fi; sleep 1; done
           python scripts/check-calendar-concurrency.py
+      - name: Prove unattended clinic expiry with a real, restricted background worker
+        env:
+          STAGE4_SYNTHETIC_ONLY: '1'
+          COMMUNICATIONS_OUTBOUND_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          DATABASE_URL=postgresql://allmanager_worker:ci-worker-only@localhost:5432/stage3_business python manage.py run_communications_worker --interval 0.5 --budget 50 >/tmp/stage4-worker.log 2>&1 &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true' EXIT
+          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business python scripts/verify-communications-worker.py
       - name: Restore a synthetic backup with matching PostgreSQL clients
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
