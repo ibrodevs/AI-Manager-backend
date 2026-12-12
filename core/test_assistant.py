@@ -116,6 +116,23 @@ class AssistantTurnTests(TestCase):
         self.assertIn("Замена масла", seen[0])
         self.assertNotIn('"priceMin"', seen[0])
 
+    def test_existing_adapter_sees_only_published_permitted_service_columns(self):
+        # Capture locally: no provider request is sent.
+        seen = []
+        class Capture(Scripted):
+            def complete(self, system, messages, tools, max_tokens, knowledge=None):
+                seen.append(knowledge)
+                return super().complete(system,messages,tools,max_tokens,knowledge)
+        result = self.run_with([Capture(text("Готово."))],"Какие услуги есть?")
+        self.assertEqual(result.status_code,200)
+        self.assertTrue(seen and seen[0]["services"])
+        row=seen[0]["services"][0]
+        self.assertIn("priceMin",row)
+        self.assertIn("id",row)
+        self.assertNotIn("staffIds",row)
+        self.assertNotIn("branchIds",row)
+        self.assertNotIn("companyId",row)
+
     def test_model_receives_only_current_company_sales_script(self):
         m.Assistant.objects.update_or_create(company=self.a, defaults={"settings": {"salesScript": "Спроси модель автомобиля."}})
         m.Assistant.objects.create(company=self.b, settings={"salesScript": "Спроси возраст пациента."})

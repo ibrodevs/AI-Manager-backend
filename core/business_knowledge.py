@@ -185,7 +185,7 @@ def allowed_snapshot(q):
         "version":q.version,
         "publishedAt":q.published_at,
         "fields":{k: v for k,v in fields.items() if k in public_keys},
-        "services":[{k:row[k] for k in ["name","description","priceType","priceMin","priceMax","currency","durationMin","synonyms","knowledgeDetails"] if k in row} for row in src.get("services",[])],
+        "services":[{k:row[k] for k in ["id","name","description","priceType","priceMin","priceMax","currency","durationMin","synonyms","knowledgeDetails"] if k in row} for row in src.get("services",[])],
         "faq":[{k:row[k] for k in ["question","shortAnswer","longAnswer","synonyms"] if k in row} for row in src.get("faq",[])],
         "branches":[{k:row[k] for k in ["name","address","landmarks","hours","phones"] if k in row} for row in src.get("branches",[]) if not row.get("archivedAt")],
         "staffTransfer":src.get("staffTransfer",[]),

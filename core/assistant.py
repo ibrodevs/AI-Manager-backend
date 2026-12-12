@@ -573,7 +573,11 @@ def _execute_turn(company, user_id, assignee, rate_key, data, channel):
         pinned = m.Questionnaire.objects.filter(company=company, version=conv.kb_version).exclude(status="draft").first()
         if not pinned:
             raise ValidationError("Опубликованная версия анкеты для этого диалога недоступна. Начните новый диалог.")
-        snapshot = dict(pinned.snapshot or {})
+        # Existing offline/provider adapters must use the same reviewed public
+        # projection as the future-assistant knowledge endpoint, never raw drafts
+        # or private operational columns from a previously published snapshot.
+        from .business_knowledge import allowed_snapshot
+        snapshot = allowed_snapshot(pinned)
         kb_version = conv.kb_version
         history = _history(conv, exclude_pk=client.pk)
         company_name = company.name
