@@ -3,6 +3,58 @@ info:
   title: ALL-менеджер API
   version: 1.0.0
 paths:
+  /api/v1/assistant/turns/:
+    post:
+      operationId: api_v1_assistant_turns_create
+      description: 'Typed AI turn (AI 01–02): client sends text and ids only; the
+        server runs the model and functions.'
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/auth/accept-invite/:
     post:
       operationId: api_v1_auth_accept_invite_create
@@ -1447,11 +1499,195 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/voice/calls/{call_id}/transfer-result/:
+    post:
+      operationId: api_v1_voice_calls_transfer_result_create
+      description: Gateway reports how a staff leg ended. Bound to the call's session
+        token (TEL 10).
+      parameters:
+      - in: path
+        name: call_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/voice/calls/{call_id}/turns/:
+    post:
+      operationId: api_v1_voice_calls_turns_create
+      description: One caller utterance. The same orchestrator and server functions
+        as the cabinet chat.
+      parameters:
+      - in: path
+        name: call_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/voice/events/:
+    post:
+      operationId: api_v1_voice_events_create
+      description: Signed lifecycle events (schemaVersion 2). Stored before acknowledgement
+        (TEL 12).
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/voice/reconcile/:
+    post:
+      operationId: api_v1_voice_reconcile_create
+      description: Open calls of one trunk, for the gateway to compare with its media
+        service after a restart (TEL 20).
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/voice/route/:
+    post:
+      operationId: api_v1_voice_route_create
+      description: Routes an inbound call by dialed number and trunk; applies admission
+        and line limits.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /health/:
     get:
       operationId: health_retrieve
       tags:
       - health
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /ready/:
+    get:
+      operationId: ready_retrieve
+      tags:
+      - ready
       security:
       - {}
       responses:
@@ -1515,6 +1751,7 @@ components:
         ended_at:
           type: string
           format: date-time
+          readOnly: true
           nullable: true
         duration_s:
           type: integer
@@ -1524,17 +1761,17 @@ components:
           readOnly: true
         type:
           type: string
-          maxLength: 24
+          readOnly: true
         outcome:
           type: string
-          maxLength: 20
+          readOnly: true
         summary:
           type: string
+          readOnly: true
         rating:
           type: integer
-          maximum: 9223372036854775807
-          minimum: -9223372036854775808
-          format: int64
+          maximum: 32767
+          minimum: -32768
           nullable: true
         rating_reason:
           type: string
@@ -1542,6 +1779,7 @@ components:
         flags: {}
         transferred:
           type: boolean
+          readOnly: true
         callback_done_at:
           type: string
           format: date-time
@@ -1552,19 +1790,13 @@ components:
           nullable: true
         prompt_version:
           type: integer
-          maximum: 9223372036854775807
-          minimum: 0
-          format: int64
+          readOnly: true
         tariff_version:
           type: integer
-          maximum: 9223372036854775807
-          minimum: 0
-          format: int64
+          readOnly: true
         cost_minor:
           type: integer
-          maximum: 9223372036854775807
-          minimum: 0
-          format: int64
+          readOnly: true
         turns:
           readOnly: true
         tool_calls:
@@ -1573,9 +1805,22 @@ components:
           type: string
           readOnly: true
           nullable: true
+        state:
+          allOf:
+          - $ref: '#/components/schemas/StateEnum'
+          readOnly: true
+        end_reason:
+          type: string
+          readOnly: true
+        connected_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         number:
           type: string
           format: uuid
+          readOnly: true
           nullable: true
         contact:
           type: string
@@ -1584,17 +1829,35 @@ components:
         assignee:
           type: integer
           nullable: true
+        conversation:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
       required:
       - billed_seconds
       - caller
+      - connected_at
+      - conversation
+      - cost_minor
       - created_at
       - duration_s
+      - end_reason
+      - ended_at
       - external_id
       - id
       - kb_version
+      - number
+      - outcome
+      - prompt_version
       - started_at
+      - state
+      - summary
+      - tariff_version
       - tool_calls
+      - transferred
       - turns
+      - type
     CommandInput:
       type: object
       properties:
@@ -1625,6 +1888,9 @@ components:
         name:
           type: string
           maxLength: 100
+        organization:
+          type: string
+          maxLength: 160
         channels: {}
         tags: {}
         notes:
@@ -1634,9 +1900,8 @@ components:
           format: date-time
         interactions_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
       required:
       - created_at
       - id
@@ -2137,6 +2402,7 @@ components:
         ended_at:
           type: string
           format: date-time
+          readOnly: true
           nullable: true
         duration_s:
           type: integer
@@ -2146,17 +2412,17 @@ components:
           readOnly: true
         type:
           type: string
-          maxLength: 24
+          readOnly: true
         outcome:
           type: string
-          maxLength: 20
+          readOnly: true
         summary:
           type: string
+          readOnly: true
         rating:
           type: integer
-          maximum: 9223372036854775807
-          minimum: -9223372036854775808
-          format: int64
+          maximum: 32767
+          minimum: -32768
           nullable: true
         rating_reason:
           type: string
@@ -2164,6 +2430,7 @@ components:
         flags: {}
         transferred:
           type: boolean
+          readOnly: true
         callback_done_at:
           type: string
           format: date-time
@@ -2174,19 +2441,13 @@ components:
           nullable: true
         prompt_version:
           type: integer
-          maximum: 9223372036854775807
-          minimum: 0
-          format: int64
+          readOnly: true
         tariff_version:
           type: integer
-          maximum: 9223372036854775807
-          minimum: 0
-          format: int64
+          readOnly: true
         cost_minor:
           type: integer
-          maximum: 9223372036854775807
-          minimum: 0
-          format: int64
+          readOnly: true
         turns:
           readOnly: true
         tool_calls:
@@ -2195,9 +2456,22 @@ components:
           type: string
           readOnly: true
           nullable: true
+        state:
+          allOf:
+          - $ref: '#/components/schemas/StateEnum'
+          readOnly: true
+        end_reason:
+          type: string
+          readOnly: true
+        connected_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         number:
           type: string
           format: uuid
+          readOnly: true
           nullable: true
         contact:
           type: string
@@ -2205,6 +2479,11 @@ components:
           nullable: true
         assignee:
           type: integer
+          nullable: true
+        conversation:
+          type: string
+          format: uuid
+          readOnly: true
           nullable: true
     PatchedContact:
       type: object
@@ -2226,6 +2505,9 @@ components:
         name:
           type: string
           maxLength: 100
+        organization:
+          type: string
+          maxLength: 160
         channels: {}
         tags: {}
         notes:
@@ -2235,9 +2517,8 @@ components:
           format: date-time
         interactions_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
     PatchedFaq:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -2430,9 +2711,8 @@ components:
           maxLength: 3
         duration_min:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         staff_ids: {}
         branch_ids: {}
@@ -2587,9 +2867,8 @@ components:
           maxLength: 3
         duration_min:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         staff_ids: {}
         branch_ids: {}
@@ -2645,6 +2924,22 @@ components:
       - created_at
       - id
       - name
+    StateEnum:
+      enum:
+      - received
+      - connecting
+      - active
+      - transferring
+      - ended
+      - failed
+      type: string
+      description: |-
+        * `received` - received
+        * `connecting` - connecting
+        * `active` - active
+        * `transferring` - transferring
+        * `ended` - ended
+        * `failed` - failed
     Ticket:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
