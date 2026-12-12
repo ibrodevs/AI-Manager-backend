@@ -694,6 +694,1714 @@ paths:
               schema:
                 $ref: '#/components/schemas/Branch'
           description: ''
+  /api/v1/business/calendar/bookings/:
+    get:
+      operationId: calendar_bookings_list
+      parameters:
+      - in: query
+        name: branchId
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: date
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: endDate
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: resourceId
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: serviceId
+        schema:
+          type: string
+          format: uuid
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: api_v1_business_calendar_bookings_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BookingInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BookingInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/calendar/bookings/{id}/:
+    get:
+      operationId: api_v1_business_calendar_bookings_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    patch:
+      operationId: api_v1_business_calendar_bookings_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedBookingInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedBookingInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedBookingInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/calendar/bookings/{id}/history/:
+    get:
+      operationId: api_v1_business_calendar_bookings_history_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/calendar/bookings/{id}/status/:
+    post:
+      operationId: api_v1_business_calendar_bookings_status_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingState'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BookingState'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BookingState'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/calendar/exceptions/:
+    get:
+      operationId: api_v1_business_calendar_exceptions_retrieve
+      parameters:
+      - in: query
+        name: date
+        schema:
+          type: string
+          format: date
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    put:
+      operationId: api_v1_business_calendar_exceptions_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExceptionInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ExceptionInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ExceptionInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/calendar/exceptions/{id}/:
+    delete:
+      operationId: api_v1_business_calendar_exceptions_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/business/calendar/options/:
+    get:
+      operationId: api_v1_business_calendar_options_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/calendar/resources/:
+    post:
+      operationId: api_v1_business_calendar_resources_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResourceInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ResourceInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ResourceInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/calendar/rules/:
+    put:
+      operationId: api_v1_business_calendar_rules_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PolicyInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PolicyInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyInput'
+          description: ''
+  /api/v1/business/calendar/schedules/{target}/{id}/:
+    get:
+      operationId: api_v1_business_calendar_schedules_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: target
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    put:
+      operationId: api_v1_business_calendar_schedules_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: target
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ScheduleInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ScheduleInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/calendar/slots/:
+    get:
+      operationId: api_v1_business_calendar_slots_retrieve
+      parameters:
+      - in: query
+        name: date
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: resourceId
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: serviceId
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotsResult'
+          description: ''
+  /api/v1/business/clinic/directory/{section}/:
+    post:
+      operationId: clinic_directory_create
+      parameters:
+      - in: path
+        name: section
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/clinic/directory/{section}/{id}/:
+    patch:
+      operationId: clinic_directory_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: section
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/clinic/overview/:
+    get:
+      operationId: api_v1_business_clinic_overview_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/clinic/patients/:
+    get:
+      operationId: api_v1_business_clinic_patients_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/clinic/tickets/:
+    post:
+      operationId: clinic_issue_tickets
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueForm'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/IssueForm'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IssueForm'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/clinic/tickets/{id}/{action}/:
+    post:
+      operationId: clinic_ticket_transition
+      parameters:
+      - in: path
+        name: action
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/clinic/wait/:
+    post:
+      operationId: clinic_wait_join
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaitingForm'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/WaitingForm'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/WaitingForm'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/clinic/wait/{id}/{action}/:
+    post:
+      operationId: clinic_wait_transition
+      parameters:
+      - in: path
+        name: action
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/assignees/:
+    get:
+      operationId: api_v1_business_crm_assignees_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/:
+    get:
+      operationId: crm_contacts_list
+      parameters:
+      - in: query
+        name: archived
+        schema:
+          type: string
+      - in: query
+        name: assigneeId
+        schema:
+          type: integer
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
+      - in: query
+        name: source
+        schema:
+          type: string
+      - in: query
+        name: tag
+        schema:
+          type: string
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: api_v1_business_crm_contacts_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CRMContactInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CRMContactInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CRMContactInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/{id}/:
+    get:
+      operationId: api_v1_business_crm_contacts_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    patch:
+      operationId: api_v1_business_crm_contacts_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCRMContactInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCRMContactInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCRMContactInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: api_v1_business_crm_contacts_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/business/crm/contacts/{id}/comments/:
+    post:
+      operationId: api_v1_business_crm_contacts_comments_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CRMNoteInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CRMNoteInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CRMNoteInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/{id}/history/:
+    get:
+      operationId: api_v1_business_crm_contacts_history_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: kind
+        schema:
+          type: string
+        required: true
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/{id}/restore/:
+    post:
+      operationId: api_v1_business_crm_contacts_restore_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/duplicates/:
+    get:
+      operationId: api_v1_business_crm_contacts_duplicates_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/export/:
+    get:
+      operationId: api_v1_business_crm_contacts_export_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/import/:
+    post:
+      operationId: api_v1_business_crm_contacts_import_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CRMCSVInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CRMCSVInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CRMCSVInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/import-preview/:
+    post:
+      operationId: api_v1_business_crm_contacts_import_preview_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CRMCSVInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CRMCSVInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CRMCSVInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/merge/:
+    post:
+      operationId: api_v1_business_crm_contacts_merge_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CRMConfirmInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CRMConfirmInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CRMConfirmInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/contacts/merge-preview/:
+    post:
+      operationId: api_v1_business_crm_contacts_merge_preview_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CRMMergeInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CRMMergeInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CRMMergeInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/leads/:
+    get:
+      operationId: crm_leads_list
+      parameters:
+      - in: query
+        name: assigneeId
+        schema:
+          type: integer
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: priority
+        schema:
+          type: string
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
+      - in: query
+        name: status
+        schema:
+          type: string
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: api_v1_business_crm_leads_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CRMLeadInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CRMLeadInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CRMLeadInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/leads/{id}/:
+    get:
+      operationId: api_v1_business_crm_leads_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    patch:
+      operationId: api_v1_business_crm_leads_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCRMLeadInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCRMLeadInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCRMLeadInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/leads/{id}/comments/:
+    post:
+      operationId: api_v1_business_crm_leads_comments_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CRMNoteInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CRMNoteInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CRMNoteInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/leads/{id}/files/:
+    post:
+      operationId: api_v1_business_crm_leads_files_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CRMFileInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/leads/{id}/files/{file_id}/:
+    get:
+      operationId: api_v1_business_crm_leads_files_retrieve
+      parameters:
+      - in: path
+        name: file_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/business/crm/leads/export/:
+    get:
+      operationId: api_v1_business_crm_leads_export_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/crm/statuses/:
+    get:
+      operationId: api_v1_business_crm_statuses_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CRMStatusOutput'
+          description: ''
+    patch:
+      operationId: api_v1_business_crm_statuses_partial_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCRMStatusInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCRMStatusInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCRMStatusInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CRMStatusOutput'
+          description: ''
+  /api/v1/business/knowledge/compare/{version}/:
+    get:
+      operationId: api_v1_business_knowledge_compare_retrieve
+      parameters:
+      - in: path
+        name: version
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/documents/preview/:
+    post:
+      operationId: api_v1_business_knowledge_documents_preview_create
+      tags:
+      - api
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FileInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/documents/upload/:
+    post:
+      operationId: api_v1_business_knowledge_documents_upload_create
+      tags:
+      - api
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EntryUpload'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/entries/:
+    get:
+      operationId: api_v1_business_knowledge_entries_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: api_v1_business_knowledge_entries_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntryInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/EntryInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EntryInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/entries/{entry_id}/:
+    patch:
+      operationId: api_v1_business_knowledge_entries_partial_update
+      parameters:
+      - in: path
+        name: entry_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedEntryInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedEntryInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedEntryInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: api_v1_business_knowledge_entries_destroy
+      parameters:
+      - in: path
+        name: entry_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/business/knowledge/entries/{entry_id}/archive/:
+    post:
+      operationId: api_v1_business_knowledge_entries_archive_create
+      parameters:
+      - in: path
+        name: entry_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/history/:
+    get:
+      operationId: api_v1_business_knowledge_history_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/published/:
+    get:
+      operationId: api_v1_business_knowledge_published_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/questionnaire/:
+    get:
+      operationId: api_v1_business_knowledge_questionnaire_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: api_v1_business_knowledge_questionnaire_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionnaireUpload'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/QuestionnaireUpload'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/QuestionnaireUpload'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/questionnaire/applicability/:
+    post:
+      operationId: api_v1_business_knowledge_questionnaire_applicability_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicabilityInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ApplicabilityInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ApplicabilityInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/services/import/:
+    post:
+      operationId: api_v1_business_knowledge_services_import_create
+      tags:
+      - api
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MappingUpload'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/staff/{staff_id}/transfer/:
+    put:
+      operationId: api_v1_business_knowledge_staff_transfer_update
+      parameters:
+      - in: path
+        name: staff_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffTransferInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffTransferInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffTransferInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/onboarding/:
+    get:
+      operationId: api_v1_business_onboarding_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardState'
+          description: ''
+    patch:
+      operationId: api_v1_business_onboarding_partial_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedDraftInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedDraftInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedDraftInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardState'
+          description: ''
+  /api/v1/business/onboarding/assistant/versions/:
+    get:
+      operationId: api_v1_business_onboarding_assistant_versions_list
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VersionOutput'
+          description: ''
+  /api/v1/business/onboarding/submit/:
+    post:
+      operationId: api_v1_business_onboarding_submit_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SubmitInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SubmitInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardState'
+          description: ''
   /api/v1/calls/:
     get:
       operationId: api_v1_calls_list
@@ -3010,62 +4718,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedTicketList'
-          description: ''
-        '400':
-          description: Invalid parameters or fields
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CoreApiError'
-        '401':
-          description: A valid session is required
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CoreApiError'
-        '403':
-          description: This role does not permit the requested operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CoreApiError'
-        '404':
-          description: The selected company is not available
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CoreApiError'
-        '429':
-          description: Request limit reached
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CoreApiError'
-    post:
-      operationId: api_v1_tickets_create
-      tags:
-      - api
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Ticket'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/Ticket'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/Ticket'
-        required: true
-      security:
-      - BearerAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Ticket'
+                $ref: '#/components/schemas/PaginatedLegacyTicketReadList'
           description: ''
         '400':
           description: Invalid parameters or fields
@@ -3117,57 +4770,8 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Ticket'
+                $ref: '#/components/schemas/LegacyTicketRead'
           description: ''
-    patch:
-      operationId: api_v1_tickets_partial_update
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: string
-          format: uuid
-        description: A UUID string identifying this ticket.
-        required: true
-      tags:
-      - api
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchedTicket'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/PatchedTicket'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/PatchedTicket'
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Ticket'
-          description: ''
-    delete:
-      operationId: api_v1_tickets_destroy
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: string
-          format: uuid
-        description: A UUID string identifying this ticket.
-        required: true
-      tags:
-      - api
-      security:
-      - BearerAuth: []
-      responses:
-        '204':
-          description: No response body
   /api/v1/voice/calls/{call_id}/transfer-result/:
     post:
       operationId: api_v1_voice_calls_transfer_result_create
@@ -3369,6 +4973,20 @@ paths:
           description: ''
 components:
   schemas:
+    ApplicabilityInput:
+      type: object
+      properties:
+        field:
+          type: string
+          maxLength: 100
+        notApplicable:
+          type: boolean
+        reason:
+          type: string
+          maxLength: 300
+      required:
+      - field
+      - notApplicable
     AuditPage:
       type: object
       properties:
@@ -3423,6 +5041,46 @@ components:
       - entity
       - id
       - ip
+    BookingInput:
+      type: object
+      properties:
+        resourceId:
+          type: string
+          format: uuid
+        serviceId:
+          type: string
+          format: uuid
+        contactId:
+          type: string
+          format: uuid
+        leadId:
+          type: string
+          format: uuid
+        startsAt:
+          type: string
+          maxLength: 40
+        note:
+          type: string
+          maxLength: 500
+    BookingState:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/BookingStateStatusEnum'
+      required:
+      - status
+    BookingStateStatusEnum:
+      enum:
+      - booked
+      - cancelled
+      - done
+      - no_show
+      type: string
+      description: |-
+        * `booked` - booked
+        * `cancelled` - cancelled
+        * `done` - done
+        * `no_show` - no_show
     Branch:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -3581,6 +5239,224 @@ components:
       - landmarks
       - name
       - phones
+    BusinessAssistantLanguageEnum:
+      enum:
+      - ru
+      - ky
+      - en
+      type: string
+      description: |-
+        * `ru` - ru
+        * `ky` - ky
+        * `en` - en
+    CRMCSVInput:
+      type: object
+      properties:
+        csv:
+          type: string
+          maxLength: 150000
+        confirmation:
+          type: string
+          maxLength: 512
+      required:
+      - csv
+    CRMConfirmInput:
+      type: object
+      properties:
+        confirmation:
+          type: string
+          maxLength: 512
+      required:
+      - confirmation
+    CRMContactInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        phone:
+          type: string
+          nullable: true
+          maxLength: 32
+        email:
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
+        organization:
+          type: string
+          maxLength: 160
+        source:
+          $ref: '#/components/schemas/CRMContactInputSourceEnum'
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/CRMContactInputChannelsEnum'
+          maxItems: 7
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+          maxItems: 20
+        assigneeId:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+      required:
+      - name
+    CRMContactInputChannelsEnum:
+      enum:
+      - phone
+      - telegram
+      - whatsapp
+      - instagram
+      - facebook
+      - widget
+      - email
+      type: string
+      description: |-
+        * `phone` - phone
+        * `telegram` - telegram
+        * `whatsapp` - whatsapp
+        * `instagram` - instagram
+        * `facebook` - facebook
+        * `widget` - widget
+        * `email` - email
+    CRMContactInputSourceEnum:
+      enum:
+      - manual
+      - import
+      - referral
+      - web
+      - phone
+      - telegram
+      - whatsapp
+      - instagram
+      - facebook
+      - widget
+      - external
+      type: string
+      description: |-
+        * `manual` - manual
+        * `import` - import
+        * `referral` - referral
+        * `web` - web
+        * `phone` - phone
+        * `telegram` - telegram
+        * `whatsapp` - whatsapp
+        * `instagram` - instagram
+        * `facebook` - facebook
+        * `widget` - widget
+        * `external` - external
+    CRMFileInput:
+      type: object
+      properties:
+        file:
+          type: string
+          format: uri
+      required:
+      - file
+    CRMLeadInput:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        type:
+          allOf:
+          - $ref: '#/components/schemas/TypeEnum'
+          default: other
+        contactId:
+          type: string
+          format: uuid
+          nullable: true
+        newContact:
+          allOf:
+          - $ref: '#/components/schemas/CRMContactInput'
+          writeOnly: true
+        assigneeId:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+        priority:
+          $ref: '#/components/schemas/PriorityEnum'
+        status:
+          $ref: '#/components/schemas/CRMLeadInputStatusEnum'
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+          maxItems: 20
+        dueAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - title
+    CRMLeadInputStatusEnum:
+      enum:
+      - new
+      - in_progress
+      - awaiting_reply
+      - scheduled
+      - completed
+      - cancelled
+      - closed
+      type: string
+      description: |-
+        * `new` - new
+        * `in_progress` - in_progress
+        * `awaiting_reply` - awaiting_reply
+        * `scheduled` - scheduled
+        * `completed` - completed
+        * `cancelled` - cancelled
+        * `closed` - closed
+    CRMMergeInput:
+      type: object
+      properties:
+        primaryId:
+          type: string
+          format: uuid
+        duplicateId:
+          type: string
+          format: uuid
+      required:
+      - duplicateId
+      - primaryId
+    CRMNoteInput:
+      type: object
+      properties:
+        text:
+          type: string
+          maxLength: 2000
+      required:
+      - text
+    CRMStatusOutput:
+      type: object
+      properties:
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+            maxLength: 45
+        transitions:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              maxLength: 24
+      required:
+      - labels
+      - transitions
     Call:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -3876,6 +5752,92 @@ components:
       - browserToken
       - code
       - state
+    ConfigurationInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        primaryLanguage:
+          $ref: '#/components/schemas/BusinessAssistantLanguageEnum'
+        additionalLanguages:
+          type: array
+          items:
+            $ref: '#/components/schemas/BusinessAssistantLanguageEnum'
+          maxItems: 2
+        voice:
+          $ref: '#/components/schemas/VoiceEnum'
+        tone:
+          $ref: '#/components/schemas/ToneEnum'
+        greeting:
+          type: string
+          maxLength: 1000
+        answerStyle:
+          type: string
+          maxLength: 1000
+        rules:
+          type: string
+          maxLength: 2000
+        hours: {}
+        stopTopics:
+          type: array
+          items:
+            type: string
+            maxLength: 160
+          maxItems: 20
+        complaintRules:
+          type: string
+          maxLength: 1000
+        handoffRules:
+          type: string
+          maxLength: 1000
+        endingRules:
+          type: string
+          maxLength: 1000
+        mode:
+          $ref: '#/components/schemas/ModeEnum'
+      required:
+      - additionalLanguages
+      - answerStyle
+      - complaintRules
+      - endingRules
+      - greeting
+      - handoffRules
+      - hours
+      - mode
+      - name
+      - primaryLanguage
+      - rules
+      - stopTopics
+      - tone
+      - voice
+    ConnectionPlanInput:
+      type: object
+      properties:
+        telephony:
+          $ref: '#/components/schemas/TelephonyEnum'
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectionPlanInputChannelsEnum'
+          maxItems: 5
+      required:
+      - channels
+      - telephony
+    ConnectionPlanInputChannelsEnum:
+      enum:
+      - widget
+      - telegram
+      - whatsapp
+      - instagram
+      - email
+      type: string
+      description: |-
+        * `widget` - widget
+        * `telegram` - telegram
+        * `whatsapp` - whatsapp
+        * `instagram` - instagram
+        * `email` - email
     Contact:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -3926,6 +5888,14 @@ components:
       required:
       - currentPassword
       - identifier
+    ContactPreferenceEnum:
+      enum:
+      - sms
+      - callback
+      type: string
+      description: |-
+        * `sms` - sms
+        * `callback` - callback
     CurrencyEnum:
       enum:
       - KGS
@@ -3948,6 +5918,109 @@ components:
           maxItems: 5
       required:
       - roles
+    EntryInput:
+      type: object
+      properties:
+        kind:
+          $ref: '#/components/schemas/EntryInputKindEnum'
+        title:
+          type: string
+          maxLength: 160
+        category:
+          type: string
+          maxLength: 80
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+          maxItems: 12
+        body:
+          type: string
+          maxLength: 40000
+        assistantAllowed:
+          type: boolean
+        promotionPeriod:
+          type: string
+          maxLength: 32
+      required:
+      - kind
+      - title
+    EntryInputKindEnum:
+      enum:
+      - service
+      - product
+      - price
+      - faq
+      - address
+      - schedule
+      - rule
+      - instruction
+      - document
+      - promotion
+      - restriction
+      - dialogue
+      - handoff
+      type: string
+      description: |-
+        * `service` - service
+        * `product` - product
+        * `price` - price
+        * `faq` - faq
+        * `address` - address
+        * `schedule` - schedule
+        * `rule` - rule
+        * `instruction` - instruction
+        * `document` - document
+        * `promotion` - promotion
+        * `restriction` - restriction
+        * `dialogue` - dialogue
+        * `handoff` - handoff
+    EntryUpload:
+      type: object
+      properties:
+        file:
+          type: string
+          format: uri
+        title:
+          type: string
+          maxLength: 160
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/EntryUploadKindEnum'
+          default: document
+        category:
+          type: string
+          maxLength: 80
+      required:
+      - file
+    EntryUploadKindEnum:
+      enum:
+      - document
+      - dialogue
+      type: string
+      description: |-
+        * `document` - document
+        * `dialogue` - dialogue
+    ExceptionInput:
+      type: object
+      properties:
+        resourceId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        windows: {}
+        label:
+          type: string
+          maxLength: 100
+      required:
+      - date
+      - windows
     Faq:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -3980,6 +6053,14 @@ components:
       - id
       - question
       - short_answer
+    FileInput:
+      type: object
+      properties:
+        file:
+          type: string
+          format: uri
+      required:
+      - file
     Identifier:
       type: object
       properties:
@@ -4158,16 +6239,31 @@ components:
         * `paid` - paid
         * `overdue` - overdue
         * `void` - void
-    LanguageEnum:
-      enum:
-      - ru
-      - ky
-      - en
-      type: string
-      description: |-
-        * `ru` - ru
-        * `ky` - ky
-        * `en` - en
+    IssueForm:
+      type: object
+      properties:
+        doctorId:
+          type: string
+          format: uuid
+        startsAt:
+          type: array
+          items:
+            type: string
+            format: date-time
+          maxItems: 50
+          minItems: 1
+        opensAt:
+          type: string
+          format: date-time
+        durationMinutes:
+          type: integer
+          maximum: 120
+          minimum: 5
+      required:
+      - doctorId
+      - durationMinutes
+      - opensAt
+      - startsAt
     Lead:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -4186,7 +6282,7 @@ components:
           readOnly: true
         source:
           allOf:
-          - $ref: '#/components/schemas/SourceEnum'
+          - $ref: '#/components/schemas/LeadSourceEnum'
           readOnly: true
         source_id:
           type: string
@@ -4244,6 +6340,18 @@ components:
       - title
       - type
       - updated_at
+    LeadSourceEnum:
+      enum:
+      - manual
+      - chat
+      - call
+      - demo
+      type: string
+      description: |-
+        * `manual` - manual
+        * `chat` - chat
+        * `call` - call
+        * `demo` - demo
     LeadStatusEnum:
       enum:
       - new
@@ -4258,6 +6366,54 @@ components:
         * `waiting` - waiting
         * `won` - won
         * `lost` - lost
+    LegacyTicketRead:
+      type: object
+      description: Camel case contract shared with Next.js; JSON payload keys stay
+        untouched.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        doctor:
+          type: string
+          maxLength: 100
+        specialty:
+          type: string
+          maxLength: 100
+        starts_at:
+          type: string
+          format: date-time
+        opens_at:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/LegacyTicketReadStatusEnum'
+      required:
+      - created_at
+      - doctor
+      - id
+      - opens_at
+      - specialty
+      - starts_at
+    LegacyTicketReadStatusEnum:
+      enum:
+      - closed
+      - open
+      - offered
+      - taken
+      - cancelled
+      type: string
+      description: |-
+        * `closed` - closed
+        * `open` - open
+        * `offered` - offered
+        * `taken` - taken
+        * `cancelled` - cancelled
     LoginInput:
       type: object
       properties:
@@ -4297,6 +6453,28 @@ components:
       required:
       - challengeId
       - otp
+    MappingUpload:
+      type: object
+      properties:
+        file:
+          type: string
+          format: uri
+        name:
+          type: integer
+          maximum: 39
+          minimum: 0
+        price:
+          type: integer
+          maximum: 39
+          minimum: 0
+        duration:
+          type: integer
+          maximum: 39
+          minimum: 0
+      required:
+      - file
+      - name
+      - price
     MemberPage:
       type: object
       properties:
@@ -4380,6 +6558,22 @@ components:
       - serviceIds
       - transferPhone
       - userId
+    ModeEnum:
+      enum:
+      - leads
+      - consultation
+      - booking
+      - semi
+      - human
+      - 'off'
+      type: string
+      description: |-
+        * `leads` - leads
+        * `consultation` - consultation
+        * `booking` - booking
+        * `semi` - semi
+        * `human` - human
+        * `off` - off
     NewPassword:
       type: object
       properties:
@@ -4550,6 +6744,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Lead'
+    PaginatedLegacyTicketReadList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/LegacyTicketRead'
     PaginatedResourceList:
       type: object
       required:
@@ -4619,29 +6836,27 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Staff'
-    PaginatedTicketList:
+    PatchedBookingInput:
       type: object
-      required:
-      - count
-      - results
       properties:
-        count:
-          type: integer
-          example: 123
-        next:
+        resourceId:
           type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?offset=400&limit=100
-        previous:
+          format: uuid
+        serviceId:
           type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?offset=200&limit=100
-        results:
-          type: array
-          items:
-            $ref: '#/components/schemas/Ticket'
+          format: uuid
+        contactId:
+          type: string
+          format: uuid
+        leadId:
+          type: string
+          format: uuid
+        startsAt:
+          type: string
+          maxLength: 40
+        note:
+          type: string
+          maxLength: 500
     PatchedBranchInput:
       type: object
       properties:
@@ -4685,6 +6900,99 @@ components:
             type: string
             format: uuid
           maxItems: 100
+    PatchedCRMContactInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        phone:
+          type: string
+          nullable: true
+          maxLength: 32
+        email:
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
+        organization:
+          type: string
+          maxLength: 160
+        source:
+          $ref: '#/components/schemas/CRMContactInputSourceEnum'
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/CRMContactInputChannelsEnum'
+          maxItems: 7
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+          maxItems: 20
+        assigneeId:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+    PatchedCRMLeadInput:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        type:
+          allOf:
+          - $ref: '#/components/schemas/TypeEnum'
+          default: other
+        contactId:
+          type: string
+          format: uuid
+          nullable: true
+        newContact:
+          allOf:
+          - $ref: '#/components/schemas/CRMContactInput'
+          writeOnly: true
+        assigneeId:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+        priority:
+          $ref: '#/components/schemas/PriorityEnum'
+        status:
+          $ref: '#/components/schemas/CRMLeadInputStatusEnum'
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+          maxItems: 20
+        dueAt:
+          type: string
+          format: date-time
+          nullable: true
+    PatchedCRMStatusInput:
+      type: object
+      properties:
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+            maxLength: 45
+        transitions:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              maxLength: 24
+            maxItems: 7
     PatchedCall:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -4856,6 +7164,47 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+    PatchedDraftInput:
+      type: object
+      properties:
+        step:
+          type: integer
+          maximum: 12
+          minimum: 1
+        revision:
+          type: integer
+          minimum: 0
+        company:
+          $ref: '#/components/schemas/WizardCompanyInput'
+        assistant:
+          $ref: '#/components/schemas/ConfigurationInput'
+        connectionPlan:
+          $ref: '#/components/schemas/ConnectionPlanInput'
+    PatchedEntryInput:
+      type: object
+      properties:
+        kind:
+          $ref: '#/components/schemas/EntryInputKindEnum'
+        title:
+          type: string
+          maxLength: 160
+        category:
+          type: string
+          maxLength: 80
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+          maxItems: 12
+        body:
+          type: string
+          maxLength: 40000
+        assistantAllowed:
+          type: boolean
+        promotionPeriod:
+          type: string
+          maxLength: 32
     PatchedFaq:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -4935,7 +7284,7 @@ components:
           readOnly: true
         source:
           allOf:
-          - $ref: '#/components/schemas/SourceEnum'
+          - $ref: '#/components/schemas/LeadSourceEnum'
           readOnly: true
         source_id:
           type: string
@@ -5017,7 +7366,7 @@ components:
           type: string
           maxLength: 120
         language:
-          $ref: '#/components/schemas/LanguageEnum'
+          $ref: '#/components/schemas/BusinessAssistantLanguageEnum'
         notifications:
           type: boolean
     PatchedResource:
@@ -5066,6 +7415,7 @@ components:
         synonyms: {}
         description:
           type: string
+        knowledge_details: {}
         price_type:
           $ref: '#/components/schemas/PriceTypeEnum'
         price_min:
@@ -5121,39 +7471,6 @@ components:
           type: string
           format: uuid
           nullable: true
-    PatchedTicket:
-      type: object
-      description: Camel case contract shared with Next.js; JSON payload keys stay
-        untouched.
-      properties:
-        id:
-          type: string
-          format: uuid
-          readOnly: true
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-        doctor:
-          type: string
-          maxLength: 100
-        specialty:
-          type: string
-          maxLength: 100
-        starts_at:
-          type: string
-          format: date-time
-        opens_at:
-          type: string
-          format: date-time
-        status:
-          $ref: '#/components/schemas/TicketStatusEnum'
-        contact_name:
-          type: string
-          maxLength: 100
-        contact_phone:
-          type: string
-          maxLength: 20
     PhotoInput:
       type: object
       properties:
@@ -5174,6 +7491,25 @@ components:
       required:
       - roles
       - tenantAccessGranted
+    PolicyInput:
+      type: object
+      properties:
+        bufferBeforeMin:
+          type: integer
+          maximum: 120
+          minimum: 0
+        bufferAfterMin:
+          type: integer
+          maximum: 120
+          minimum: 0
+        changeNoticeMin:
+          type: integer
+          maximum: 1440
+          minimum: 0
+      required:
+      - bufferAfterMin
+      - bufferBeforeMin
+      - changeNoticeMin
     PriceTypeEnum:
       enum:
       - exact
@@ -5199,7 +7535,7 @@ components:
           type: string
           maxLength: 120
         language:
-          $ref: '#/components/schemas/LanguageEnum'
+          $ref: '#/components/schemas/BusinessAssistantLanguageEnum'
         notifications:
           type: boolean
         email:
@@ -5230,6 +7566,19 @@ components:
       - phone
       - phoneVerified
       - termsVersion
+    QuestionnaireUpload:
+      type: object
+      properties:
+        fields:
+          type: object
+          additionalProperties: {}
+        notApplicable:
+          type: object
+          additionalProperties:
+            type: string
+            maxLength: 300
+      required:
+      - fields
     RefreshInput:
       type: object
       properties:
@@ -5309,6 +7658,35 @@ components:
       - created_at
       - id
       - name
+    ResourceInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        kind:
+          $ref: '#/components/schemas/ResourceInputKindEnum'
+        branchId:
+          type: string
+          format: uuid
+        staffId:
+          type: string
+          format: uuid
+      required:
+      - kind
+      - name
+    ResourceInputKindEnum:
+      enum:
+      - staff
+      - room
+      - box
+      - equipment
+      type: string
+      description: |-
+        * `staff` - staff
+        * `room` - room
+        * `box` - box
+        * `equipment` - equipment
     RoleEnum:
       enum:
       - admin
@@ -5333,6 +7711,12 @@ components:
         * `support` - support
         * `finance` - finance
         * `engineer` - engineer
+    ScheduleInput:
+      type: object
+      properties:
+        hours: {}
+      required:
+      - hours
     Service:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -5352,6 +7736,7 @@ components:
         synonyms: {}
         description:
           type: string
+        knowledge_details: {}
         price_type:
           $ref: '#/components/schemas/PriceTypeEnum'
         price_min:
@@ -5383,18 +7768,39 @@ components:
       - id
       - name
       - price_type
-    SourceEnum:
-      enum:
-      - manual
-      - chat
-      - call
-      - demo
-      type: string
-      description: |-
-        * `manual` - manual
-        * `chat` - chat
-        * `call` - call
-        * `demo` - demo
+    SlotResult:
+      type: object
+      properties:
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        available:
+          type: boolean
+        reason:
+          type: string
+      required:
+      - available
+      - endsAt
+      - reason
+      - startsAt
+    SlotsResult:
+      type: object
+      properties:
+        timezone:
+          type: string
+        configured:
+          type: boolean
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/SlotResult'
+      required:
+      - configured
+      - slots
+      - timezone
     SphereEnum:
       enum:
       - autoservice
@@ -5446,6 +7852,19 @@ components:
       - created_at
       - id
       - name
+    StaffTransferInput:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        phone:
+          type: string
+          maxLength: 32
+        hours:
+          type: object
+          additionalProperties: {}
+      required:
+      - enabled
     StartInput:
       type: object
       properties:
@@ -5479,60 +7898,26 @@ components:
         * `transferring` - transferring
         * `ended` - ended
         * `failed` - failed
-    Ticket:
+    SubmitInput:
       type: object
-      description: Camel case contract shared with Next.js; JSON payload keys stay
-        untouched.
       properties:
-        id:
-          type: string
-          format: uuid
-          readOnly: true
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-        doctor:
-          type: string
-          maxLength: 100
-        specialty:
-          type: string
-          maxLength: 100
-        starts_at:
-          type: string
-          format: date-time
-        opens_at:
-          type: string
-          format: date-time
-        status:
-          $ref: '#/components/schemas/TicketStatusEnum'
-        contact_name:
-          type: string
-          maxLength: 100
-        contact_phone:
-          type: string
-          maxLength: 20
+        revision:
+          type: integer
+          minimum: 0
       required:
-      - created_at
-      - doctor
-      - id
-      - opens_at
-      - specialty
-      - starts_at
-    TicketStatusEnum:
+      - revision
+    TelephonyEnum:
       enum:
-      - closed
-      - open
-      - offered
-      - taken
-      - cancelled
+      - later
+      - forwarding
+      - platform_number
+      - sip
       type: string
       description: |-
-        * `closed` - closed
-        * `open` - open
-        * `offered` - offered
-        * `taken` - taken
-        * `cancelled` - cancelled
+        * `later` - later
+        * `forwarding` - forwarding
+        * `platform_number` - platform_number
+        * `sip` - sip
     TokenInput:
       type: object
       properties:
@@ -5562,6 +7947,16 @@ components:
           type: string
         setupUri:
           type: string
+    ToneEnum:
+      enum:
+      - formal
+      - friendly
+      - neutral
+      type: string
+      description: |-
+        * `formal` - formal
+        * `friendly` - friendly
+        * `neutral` - neutral
     TransferInput:
       type: object
       properties:
@@ -5588,6 +7983,158 @@ components:
         * `reschedule` - reschedule
         * `callback` - callback
         * `other` - other
+    VersionOutput:
+      type: object
+      properties:
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        configuration:
+          $ref: '#/components/schemas/ConfigurationInput'
+      required:
+      - configuration
+      - createdAt
+      - version
+    VoiceEnum:
+      enum:
+      - unset
+      - neutral
+      - warm
+      - low
+      - bright
+      type: string
+      description: |-
+        * `unset` - unset
+        * `neutral` - neutral
+        * `warm` - warm
+        * `low` - low
+        * `bright` - bright
+    WaitingForm:
+      type: object
+      properties:
+        contactId:
+          type: string
+          format: uuid
+        attachmentChecked:
+          type: boolean
+          default: false
+        specialtyId:
+          type: string
+          format: uuid
+          nullable: true
+        doctorId:
+          type: string
+          format: uuid
+          nullable: true
+        districtId:
+          type: string
+          format: uuid
+          nullable: true
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        consent:
+          type: boolean
+        contactPreference:
+          $ref: '#/components/schemas/ContactPreferenceEnum'
+        priority:
+          type: integer
+          maximum: 1
+          minimum: 0
+          default: 0
+      required:
+      - consent
+      - contactId
+      - contactPreference
+      - endsAt
+      - startsAt
+    WizardCompanyInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 160
+        sphere:
+          $ref: '#/components/schemas/SphereEnum'
+        timezone:
+          type: string
+          maxLength: 64
+        currency:
+          $ref: '#/components/schemas/CurrencyEnum'
+        country:
+          oneOf:
+          - type: string
+            maxLength: 2
+            pattern: ^(?:[A-Za-z]{2})?$
+          - type: string
+            maxLength: 0
+        contactEmail:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        contactPhone:
+          type: string
+          maxLength: 30
+        hours: {}
+    WizardState:
+      type: object
+      properties:
+        companyId:
+          type: string
+          format: uuid
+        currentStep:
+          type: integer
+        revision:
+          type: integer
+        progress:
+          type: integer
+        steps:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        company:
+          type: object
+          additionalProperties: {}
+        counts:
+          type: object
+          additionalProperties: {}
+        template:
+          type: object
+          additionalProperties: {}
+        assistant:
+          type: object
+          additionalProperties: {}
+          nullable: true
+        connectionPlan:
+          type: object
+          additionalProperties: {}
+        moderator:
+          type: object
+          additionalProperties: {}
+          nullable: true
+        actualAiStatus:
+          type: string
+      required:
+      - actualAiStatus
+      - assistant
+      - company
+      - companyId
+      - connectionPlan
+      - counts
+      - currentStep
+      - moderator
+      - progress
+      - revision
+      - steps
+      - template
     CoreApiError:
       type: object
       required:

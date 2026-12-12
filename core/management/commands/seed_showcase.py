@@ -151,7 +151,8 @@ class Command(BaseCommand):
             "payment.methods": ["Наличные", "Карта"],
             "payment.warranty": "Условия гарантии подтверждает администратор.",
             "payment.refund": "Возврат рассматривает администратор по документам.",
-            "promo.text": "Демо-акций сейчас нет; актуальные предложения уточняет администратор.",
+            # No promotion is offered. A non-empty promo offer requires real dates.
+            "promo.text": "",
             "objections.expensive": "Понимаю. Мастер объяснит состав работ и итоговую стоимость до начала ремонта.",
             "objections.cheaper": "Можно сравнить состав работ и условия гарантии.",
             "objections.think": "Конечно. Если решите записаться, подберём время.",

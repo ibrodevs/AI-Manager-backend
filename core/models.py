@@ -193,6 +193,7 @@ class Service(TenantModel):
     name = models.CharField(max_length=120)
     synonyms = models.JSONField(default=list)
     description = models.TextField(blank=True)
+    knowledge_details = models.JSONField(default=dict)
     price_type = models.CharField(
         max_length=24, choices=choices("exact range after_inspection")
     )
@@ -712,3 +713,23 @@ from .organization_models import CompanyLogo, Organization, OwnershipTransfer  #
 from .identity_models import AccountProfile, IdentityChallenge, IdentityRate, VerifiedContact  # noqa: E402,F401
 
 from .google_identity import GoogleIdentity  # noqa: E402,F401
+
+from .business_onboarding_models import (  # noqa: E402,F401
+    BusinessOnboarding, AssistantConfigurationVersion,
+)
+
+from .business_knowledge_models import (  # noqa: E402,F401
+    KnowledgeEntry,
+)
+
+from .business_crm_models import (  # noqa: E402,F401
+    CRMContactProfile, CRMContactNote, CRMLeadWorkflow, CRMLeadFile, CRMStatusConfig,
+)
+
+from .business_calendar_models import (  # noqa: E402,F401
+    CalendarException, CalendarPolicy,
+)
+
+from .business_clinic_models import (  # noqa: E402,F401
+    ClinicSpecialty, ClinicRoom, ClinicDistrict, ClinicDoctor, ClinicPolicy, ClinicTicket, ClinicWait, ClinicEvent,
+)

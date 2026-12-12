@@ -7,7 +7,7 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_DB: allmanager
+          POSTGRES_DB: stage3_business
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports: ['5432:5432']
@@ -20,8 +20,9 @@ jobs:
     env:
       DJANGO_DEBUG: '1'
       STAGE2_SYNTHETIC_ONLY: '1'
+      STAGE3_SYNTHETIC_ONLY: '1'
       PROVISION_PASSWORD: local-e2e-password-only
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/allmanager
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/stage3_business
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,12 +43,27 @@ jobs:
       - run: python manage.py spectacular --file /tmp/openapi.yaml --validate --fail-on-warn
       - name: Reject a stale checked-in API contract
         run: diff -u openapi.yaml /tmp/openapi.yaml
+      - name: Create private ephemeral test authenticators
+        run: python scripts/ci-business-fixture-env.py
       - name: Migrate fresh core and verify restricted runtime role
         run: |
           python manage.py migrate --noinput
           python manage.py seed_core_fixture --include-platform
+          python manage.py seed_business_fixture
           python scripts/ci-runtime-db.py
-          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python manage.py check_runtime_db
+          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business python manage.py check_runtime_db
+      - name: Confirm a single slot across 50 ordinary concurrent bookings
+        env:
+          RUNTIME_DATABASE_URL: postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business
+          CALENDAR_RACE_SYNTHETIC: '1'
+          CALENDAR_RACE_API_URL: http://127.0.0.1:8088
+        run: |
+          set -euo pipefail
+          REQUIRE_RESTRICTED_RUNTIME_DB=1 DATABASE_URL="$RUNTIME_DATABASE_URL" gunicorn config.wsgi:application --bind 127.0.0.1:8088 --workers 2 --threads 32 --backlog 256 --timeout 80 --error-logfile /tmp/business-api.log &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in $(seq 1 40); do if curl -fsS http://127.0.0.1:8088/ready/ >/dev/null; then break; fi; sleep 1; done
+          python scripts/check-calendar-concurrency.py
       - name: Restore a synthetic backup with matching PostgreSQL clients
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -55,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           docker exec -u postgres "$PG_CONTAINER" createdb s2_restore
-          docker exec -u postgres "$PG_CONTAINER" pg_dump -Fc allmanager | docker exec -i -u postgres "$PG_CONTAINER" pg_restore --exit-on-error -d s2_restore
+          docker exec -u postgres "$PG_CONTAINER" pg_dump -Fc stage3_business | docker exec -i -u postgres "$PG_CONTAINER" pg_restore --exit-on-error -d s2_restore
           python scripts/verify-core-restore.py
 
 

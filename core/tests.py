@@ -66,6 +66,8 @@ class BusinessAPITests(TestCase):
             for b in BLOCKS
             for f in b["fields"]
         }
+        fields.pop("promo.text",None)
+        fields.pop("promo.dates",None)
         fields.update(
             {
                 "company.name": "Тест",
@@ -536,8 +538,8 @@ class BusinessAPITests(TestCase):
         self.assertEqual(edited.data["status"], "held")
         self.assertEqual(edited.data["contactName"], "Айжан Т.")
         self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 200)
-        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Перенос"}).data["status"], "held")
-        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 200)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Перенос"}).data["status"], "booked")
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 400)
 
         foreign_owner = get_user_model().objects.create_user(username="foreign482@example.com", email="foreign482@example.com", password="Strong-pass-9238")
         m.Membership.objects.create(company=self.b, user=foreign_owner, role="owner")
@@ -549,49 +551,11 @@ class BusinessAPITests(TestCase):
         self.assertEqual(self.read("getCalendar").data["appointments"][0]["status"], "booked")
         self.assertEqual(m.Appointment.objects.get(pk=appt_id).note, "Перенос")
 
-    def test_waitlist_fifo_offer_expiry_and_accept(self):
-        now = timezone.now()
-        ticket = m.Ticket.objects.create(
-            company=self.a,
-            doctor="Врач",
-            specialty="Терапевт",
-            starts_at=now + timedelta(days=1),
-            opens_at=now - timedelta(hours=1),
-        )
-        r = self.cmd(
-            "addToWaitlist",
-            {
-                "scope": "Терапевт",
-                "contactName": "Первый",
-                "contactPhone": "+996555000010",
-            },
-        )
-        self.assertEqual(r.status_code, 200, r.data)
-        w = m.Waitlist.objects.get(company=self.a)
-        self.assertEqual(w.status, "offered")
-        self.cmd(
-            "addToWaitlist",
-            {
-                "scope": "Терапевт",
-                "contactName": "Второй",
-                "contactPhone": "+996555000011",
-            },
-        )
-        self.assertEqual(self.cmd("resolveOffer", str(w.pk), False).status_code, 200)
-        nextw = m.Waitlist.objects.get(contact_name="Второй")
-        self.assertEqual(nextw.status, "offered")
-        self.assertEqual(self.cmd("resolveOffer", str(nextw.pk), True).status_code, 200)
-        ticket.refresh_from_db()
-        self.assertEqual(ticket.status, "taken")
-
-    def test_waitlist_duplicates_rejected(self):
-        data = {
-            "scope": "Врач",
-            "contactName": "Клиент",
-            "contactPhone": "+996555000010",
-        }
-        self.assertEqual(self.cmd("addToWaitlist", data).status_code, 200)
-        self.assertEqual(self.cmd("addToWaitlist", data).status_code, 409)
+    def test_legacy_waitlist_commands_cannot_write_unmanaged_records(self):
+        data = {"scope": "Историческая очередь", "contactName": "Синтетика", "contactPhone": "+996555000010"}
+        self.assertEqual(self.cmd("addToWaitlist", data).status_code, 404)
+        self.assertEqual(self.cmd("offerToNext", data["scope"]).status_code, 404)
+        self.assertFalse(m.Waitlist.objects.filter(company=self.a).exists())
 
     def test_takeover_cancels_drafts_and_blocks_ai_turn(self):
         self.complete_kb()
@@ -995,7 +959,7 @@ class StabilizationRegressionTests(TestCase):
         call.refresh_from_db()
         self.assertEqual(call.assignee_id, self.staff.pk)
 
-    def test_rollback_restores_deleted_rows_ids_links_and_removes_new_rows(self):
+    def test_rollback_restores_snapshot_without_undoing_operational_changes(self):
         q = self.complete_kb()
         branch = m.Branch.objects.create(company=self.a, name="Original branch")
         service = m.Service.objects.get(company=self.a)
@@ -1013,11 +977,15 @@ class StabilizationRegressionTests(TestCase):
         extra = m.Service.objects.create(company=self.a, name="Unpublished", price_type="exact", price_min=500)
         r = self.cmd("rollbackQuestionnaire", 1)
         self.assertEqual(r.status_code, 200, r.data)
-        restored = m.Service.objects.get(pk=service_id)
-        self.assertEqual(restored.staff_ids, [str(staff_id)])
-        self.assertEqual(restored.branch_ids, [str(branch_id)])
-        self.assertEqual(m.Staff.objects.get(pk=staff_id).service_ids, [str(service_id)])
-        self.assertFalse(m.Service.objects.filter(pk=extra.pk).exists())
+        self.assertFalse(m.Service.objects.filter(pk=service_id).exists())
+        self.assertFalse(m.Staff.objects.filter(pk=staff_id).exists())
+        self.assertFalse(m.Branch.objects.filter(pk=branch_id).exists())
+        self.assertTrue(m.Service.objects.filter(pk=extra.pk).exists())
+        live=m.Questionnaire.objects.get(company=self.a,status="published").snapshot
+        self.assertEqual(live["services"][0]["staffIds"], [str(staff_id)])
+        self.assertEqual(live["services"][0]["branchIds"], [str(branch_id)])
+        self.assertEqual(live["staff"][0]["serviceIds"], [str(service_id)])
+        self.assertNotIn(str(extra.pk), {row["id"] for row in live["services"]})
         q.refresh_from_db()
         self.assertEqual(q.snapshot, snapshot)
 

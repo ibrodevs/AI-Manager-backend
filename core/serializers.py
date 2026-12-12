@@ -190,6 +190,10 @@ class DomainSerializer(serializers.ModelSerializer):
         ):
             raise serializers.ValidationError({"lostReason": "Укажите причину отказа."})
         if self.Meta.model is m.Service:
+            if "knowledge_details" in data:
+                value = data["knowledge_details"]
+                if not isinstance(value,dict) or any(key not in {"limits","upsell","exclusions"} or not isinstance(text,str) or len(text)>1000 for key,text in value.items()):
+                    raise serializers.ValidationError({"knowledgeDetails":"Разрешены текстовые ограничения, рекомендации и исключения (до 1000 символов)."})
             get = lambda k: data.get(k, getattr(self.instance, k, None))
             t, lo, hi = get("price_type"), get("price_min"), get("price_max")
             if t == "after_inspection" and (lo is not None or hi is not None):

@@ -61,6 +61,8 @@ class AssistantTurnTests(TestCase):
 
     def fill_kb(self, company, price):
         fields = {f["key"]: ["test"] if f["kind"] in ["list", "phones"] else "test" for b in BLOCKS for f in b["fields"]}
+        fields.pop("promo.text",None)
+        fields.pop("promo.dates",None)
         fields.update({"company.name": company.name, "company.sphere": "clinic", "style.greeting": "Здравствуйте."})
         m.Questionnaire.objects.create(company=company, version=1, fields=fields)
         m.Service.objects.create(company=company, name="Замена масла", price_type="exact", price_min=price, currency="KGS", synonyms=["масло"])
@@ -113,6 +115,23 @@ class AssistantTurnTests(TestCase):
         self.assertIn("Обслуживаем японские автомобили", seen[0])
         self.assertIn("Замена масла", seen[0])
         self.assertNotIn('"priceMin"', seen[0])
+
+    def test_existing_adapter_sees_only_published_permitted_service_columns(self):
+        # Capture locally: no provider request is sent.
+        seen = []
+        class Capture(Scripted):
+            def complete(self, system, messages, tools, max_tokens, knowledge=None):
+                seen.append(knowledge)
+                return super().complete(system,messages,tools,max_tokens,knowledge)
+        result = self.run_with([Capture(text("Готово."))],"Какие услуги есть?")
+        self.assertEqual(result.status_code,200)
+        self.assertTrue(seen and seen[0]["services"])
+        row=seen[0]["services"][0]
+        self.assertIn("priceMin",row)
+        self.assertIn("id",row)
+        self.assertNotIn("staffIds",row)
+        self.assertNotIn("branchIds",row)
+        self.assertNotIn("companyId",row)
 
     def test_model_receives_only_current_company_sales_script(self):
         m.Assistant.objects.update_or_create(company=self.a, defaults={"settings": {"salesScript": "Спроси модель автомобиля."}})
