@@ -1,0 +1,29 @@
+"""Compare non-sensitive counts and synthetic invariants in two disposable PostgreSQL databases."""
+import os
+from urllib.parse import urlsplit
+import psycopg
+
+
+def fingerprint(url):
+    with psycopg.connect(url) as c:
+        tables=["auth_user","core_company","core_membership","core_branch","core_verifiedcontact","core_accountprofile","core_accesssession","core_audit","django_migrations"]
+        counts={table:c.execute("select count(*) from "+table).fetchone()[0] for table in tables}
+        counts["forced_rls"]=c.execute("SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity").fetchone()[0]
+        counts["departments"]=c.execute("SELECT count(*) FROM auth_group WHERE name LIKE 'allmanager.platform.%'").fetchone()[0]
+        return counts
+
+
+def main():
+    if os.environ.get("STAGE2_SYNTHETIC_ONLY")!="1":
+        raise SystemExit("Run only on dedicated synthetic databases.")
+    src,dst=os.environ["DATABASE_URL"],os.environ["RESTORE_DATABASE_URL"]
+    a,b=urlsplit(src),urlsplit(dst)
+    if (a.hostname,a.port)!=(b.hostname,b.port) or a.path==b.path:
+        raise SystemExit("Expected two distinct databases on the same isolated host.")
+    first,restored=fingerprint(src),fingerprint(dst)
+    print("Source / restore counts (no records or credentials):",first,restored)
+    if first!=restored or first["core_verifiedcontact"]<1 or first["forced_rls"]<36 or first["departments"]!=5:
+        raise SystemExit("Synthetic restore invariants failed.")
+
+
+if __name__=="__main__": main()

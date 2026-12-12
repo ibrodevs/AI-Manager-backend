@@ -60,18 +60,21 @@ paths:
       operationId: api_v1_auth_accept_invite_create
       tags:
       - api
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InviteInput'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/InviteInput'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/InviteInput'
-        required: true
+      security:
+      - {}
+      responses:
+        '410':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/auth/channels/:
+    get:
+      operationId: api_v1_auth_channels_retrieve
+      tags:
+      - api
       security:
       - {}
       responses:
@@ -81,6 +84,109 @@ paths:
               schema:
                 type: object
                 additionalProperties: {}
+          description: ''
+  /api/v1/auth/contact/complete/:
+    post:
+      operationId: api_v1_auth_contact_complete_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+          description: ''
+  /api/v1/auth/contact/start/:
+    post:
+      operationId: api_v1_auth_contact_start_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ContactInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ContactInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeResponse'
+          description: ''
+  /api/v1/auth/google/complete/:
+    post:
+      operationId: api_v1_auth_google_complete_create
+      tags:
+      - Identity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CompleteInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CompleteInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/auth/google/start/:
+    post:
+      operationId: api_v1_auth_google_start_create
+      tags:
+      - Identity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StartInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StartInput'
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartOutput'
           description: ''
   /api/v1/auth/login/:
     post:
@@ -106,7 +212,337 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LoginResponse'
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/auth/login-code/complete/:
+    post:
+      operationId: api_v1_auth_login_code_complete_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/auth/login-code/start/:
+    post:
+      operationId: api_v1_auth_login_code_start_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Identifier'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Identifier'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Identifier'
+        required: true
+      security:
+      - {}
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeResponse'
+          description: ''
+  /api/v1/auth/mfa/enroll/:
+    post:
+      operationId: api_v1_auth_mfa_enroll_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OptionalSecret'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OptionalSecret'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OptionalSecret'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/auth/mfa/verify/:
+    post:
+      operationId: api_v1_auth_mfa_verify_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MFAInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MFAInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MFAInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/auth/password/:
+    post:
+      operationId: api_v1_auth_password_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPassword'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/NewPassword'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/NewPassword'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/password-reset/complete/:
+    post:
+      operationId: api_v1_auth_password_reset_complete_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ResetInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ResetInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/password-reset/start/:
+    post:
+      operationId: api_v1_auth_password_reset_start_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Identifier'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Identifier'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Identifier'
+        required: true
+      security:
+      - {}
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeResponse'
+          description: ''
+  /api/v1/auth/photo/:
+    get:
+      operationId: api_v1_auth_photo_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+          description: ''
+    put:
+      operationId: api_v1_auth_photo_update
+      tags:
+      - api
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PhotoInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PhotoInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+    delete:
+      operationId: api_v1_auth_photo_destroy
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/profile/:
+    get:
+      operationId: api_v1_auth_profile_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+          description: ''
+    patch:
+      operationId: api_v1_auth_profile_partial_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileFields'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileFields'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileFields'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+          description: ''
+  /api/v1/auth/refresh/:
+    post:
+      operationId: api_v1_auth_refresh_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RefreshInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RefreshInput'
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/auth/register/:
+    post:
+      operationId: api_v1_auth_register_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RegisterInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RegisterInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeResponse'
+          description: ''
+  /api/v1/auth/register/complete/:
+    post:
+      operationId: api_v1_auth_register_complete_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
           description: ''
   /api/v1/auth/session/:
     get:
@@ -156,6 +592,23 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/auth/sessions/{session_id}/:
+    delete:
+      operationId: auth_revoke_session
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/branches/:
     get:
       operationId: api_v1_branches_list
@@ -172,6 +625,12 @@ paths:
         description: The initial index from which to return the results.
         schema:
           type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
       tags:
       - api
       security:
@@ -183,31 +642,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedBranchList'
           description: ''
-    post:
-      operationId: api_v1_branches_create
-      tags:
-      - api
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Branch'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/Branch'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/Branch'
-        required: true
-      security:
-      - BearerAuth: []
-      responses:
-        '201':
+        '400':
+          description: Invalid parameters or fields
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Branch'
-          description: ''
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/branches/{id}/:
     get:
       operationId: api_v1_branches_retrieve
@@ -230,55 +694,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Branch'
           description: ''
-    patch:
-      operationId: api_v1_branches_partial_update
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: string
-          format: uuid
-        description: A UUID string identifying this branch.
-        required: true
-      tags:
-      - api
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchedBranch'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/PatchedBranch'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/PatchedBranch'
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Branch'
-          description: ''
-    delete:
-      operationId: api_v1_branches_destroy
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: string
-          format: uuid
-        description: A UUID string identifying this branch.
-        required: true
-      tags:
-      - api
-      security:
-      - BearerAuth: []
-      responses:
-        '204':
-          description: No response body
   /api/v1/calls/:
     get:
       operationId: api_v1_calls_list
@@ -306,6 +721,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedCallList'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
     post:
       operationId: api_v1_calls_create
       tags:
@@ -330,6 +775,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Call'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/calls/{id}/:
     get:
       operationId: api_v1_calls_retrieve
@@ -450,6 +925,12 @@ paths:
         description: The initial index from which to return the results.
         schema:
           type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
       tags:
       - api
       security:
@@ -461,6 +942,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedContactList'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
     post:
       operationId: api_v1_contacts_create
       tags:
@@ -485,6 +996,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Contact'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/contacts/{id}/:
     get:
       operationId: api_v1_contacts_retrieve
@@ -602,6 +1143,12 @@ paths:
         description: The initial index from which to return the results.
         schema:
           type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
       tags:
       - api
       security:
@@ -613,6 +1160,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedFaqList'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
     post:
       operationId: api_v1_faq_create
       tags:
@@ -638,6 +1215,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Faq'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/faq/{id}/:
     get:
       operationId: api_v1_faq_retrieve
@@ -736,6 +1343,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedInvoiceList'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
     post:
       operationId: api_v1_invoices_create
       tags:
@@ -761,6 +1398,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Invoice'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/invoices/{id}/:
     get:
       operationId: api_v1_invoices_retrieve
@@ -848,6 +1515,12 @@ paths:
         description: The initial index from which to return the results.
         schema:
           type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
       tags:
       - api
       security:
@@ -859,6 +1532,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedLeadList'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
     post:
       operationId: api_v1_leads_create
       tags:
@@ -884,6 +1587,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Lead'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/leads/{id}/:
     get:
       operationId: api_v1_leads_retrieve
@@ -955,6 +1688,684 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/org/audit/:
+    get:
+      operationId: api_v1_org_audit_retrieve
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+          description: ''
+  /api/v1/org/branches/:
+    get:
+      operationId: org_branches_list
+      parameters:
+      - in: query
+        name: includeArchived
+        schema:
+          type: string
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BranchPage'
+          description: ''
+    post:
+      operationId: api_v1_org_branches_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BranchInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BranchInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BranchPayload'
+          description: ''
+  /api/v1/org/branches/{id}/:
+    get:
+      operationId: api_v1_org_branches_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BranchPayload'
+          description: ''
+    patch:
+      operationId: api_v1_org_branches_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedBranchInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedBranchInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedBranchInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BranchPayload'
+          description: ''
+    delete:
+      operationId: api_v1_org_branches_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/org/branches/{id}/analytics/:
+    get:
+      operationId: api_v1_org_branches_analytics_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/org/branches/{id}/restore/:
+    post:
+      operationId: api_v1_org_branches_restore_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BranchPayload'
+          description: ''
+  /api/v1/org/companies/:
+    get:
+      operationId: api_v1_org_companies_retrieve
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyPage'
+          description: ''
+    post:
+      operationId: api_v1_org_companies_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyInput'
+            examples:
+              ВымышленнаяКомпания:
+                value:
+                  name: Тестовый офис
+                  sphere: other
+                  timezone: Asia/Bishkek
+                  country: KG
+                  hours:
+                    mon:
+                    - start: 09:00
+                      end: '18:00'
+                summary: Вымышленная компания
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CompanyInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CompanyInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyPayload'
+          description: ''
+  /api/v1/org/company/:
+    get:
+      operationId: api_v1_org_company_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyPayload'
+          description: ''
+    patch:
+      operationId: api_v1_org_company_partial_update
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCompanyInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCompanyInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCompanyInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyPayload'
+          description: ''
+  /api/v1/org/company/archive/:
+    post:
+      operationId: api_v1_org_company_archive_create
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyPayload'
+          description: ''
+  /api/v1/org/company/deletion-request/:
+    post:
+      operationId: api_v1_org_company_deletion_request_create
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/org/company/logo/:
+    get:
+      operationId: api_v1_org_company_logo_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+          description: ''
+    post:
+      operationId: api_v1_org_company_logo_create
+      tags:
+      - api
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LogoInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: api_v1_org_company_logo_destroy
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/org/company/restore/:
+    post:
+      operationId: api_v1_org_company_restore_create
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyPayload'
+          description: ''
+  /api/v1/org/invitations/:
+    get:
+      operationId: api_v1_org_invitations_retrieve
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPage'
+          description: ''
+    post:
+      operationId: api_v1_org_invitations_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/InviteInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/InviteInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPayload'
+          description: ''
+  /api/v1/org/invitations/{id}/:
+    delete:
+      operationId: api_v1_org_invitations_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/org/invitations/accept/:
+    post:
+      operationId: api_v1_org_invitations_accept_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationAccepted'
+          description: ''
+  /api/v1/org/members/:
+    get:
+      operationId: api_v1_org_members_retrieve
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPage'
+          description: ''
+  /api/v1/org/members/{id}/:
+    patch:
+      operationId: api_v1_org_members_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedMemberInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedMemberInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedMemberInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPayload'
+          description: ''
+    delete:
+      operationId: api_v1_org_members_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/org/options/:
+    get:
+      operationId: api_v1_org_options_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/org/ownership-transfer/:
+    post:
+      operationId: api_v1_org_ownership_transfer_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TransferInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TransferInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/org/ownership-transfer/confirm/:
+    post:
+      operationId: api_v1_org_ownership_transfer_confirm_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform/me/:
+    get:
+      operationId: api_v1_platform_me_retrieve
+      tags:
+      - Platform staff
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformMeOutput'
+          description: ''
+  /api/v1/platform/staff/{user_id}/departments/:
+    put:
+      operationId: api_v1_platform_staff_departments_update
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Platform staff
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepartmentInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DepartmentInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DepartmentInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformMeOutput'
+          description: ''
   /api/v1/provider-events/:
     post:
       operationId: api_v1_provider_events_create
@@ -1023,6 +2434,12 @@ paths:
         description: The initial index from which to return the results.
         schema:
           type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
       tags:
       - api
       security:
@@ -1034,6 +2451,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedResourceList'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
     post:
       operationId: api_v1_resources_create
       tags:
@@ -1059,6 +2506,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Resource'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/resources/{id}/:
     get:
       operationId: api_v1_resources_retrieve
@@ -1146,6 +2623,12 @@ paths:
         description: The initial index from which to return the results.
         schema:
           type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
       tags:
       - api
       security:
@@ -1157,6 +2640,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedServiceList'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
     post:
       operationId: api_v1_services_create
       tags:
@@ -1182,6 +2695,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Service'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/services/{id}/:
     get:
       operationId: api_v1_services_retrieve
@@ -1269,6 +2812,12 @@ paths:
         description: The initial index from which to return the results.
         schema:
           type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive substring in this collection's supported fields
+          (max 100 characters).
       tags:
       - api
       security:
@@ -1280,6 +2829,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedStaffList'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
     post:
       operationId: api_v1_staff_create
       tags:
@@ -1305,6 +2884,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Staff'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/staff/{id}/:
     get:
       operationId: api_v1_staff_retrieve
@@ -1403,6 +3012,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedTicketList'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
     post:
       operationId: api_v1_tickets_create
       tags:
@@ -1428,6 +3067,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Ticket'
           description: ''
+        '400':
+          description: Invalid parameters or fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '401':
+          description: A valid session is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '403':
+          description: This role does not permit the requested operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '404':
+          description: The selected company is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+        '429':
+          description: Request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
   /api/v1/tickets/{id}/:
     get:
       operationId: api_v1_tickets_retrieve
@@ -1700,6 +3369,60 @@ paths:
           description: ''
 components:
   schemas:
+    AuditPage:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditPayload'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    AuditPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        actorName:
+          type: string
+        action:
+          type: string
+        entity:
+          type: string
+        before:
+          nullable: true
+        after:
+          nullable: true
+        ip:
+          type: string
+          nullable: true
+      required:
+      - action
+      - actorName
+      - after
+      - before
+      - createdAt
+      - entity
+      - id
+      - ip
     Branch:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -1724,10 +3447,140 @@ components:
           maxLength: 500
         hours: {}
         phones: {}
+        email:
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
+        archived_at:
+          type: string
+          format: date-time
+          nullable: true
       required:
       - created_at
       - id
       - name
+    BranchInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 160
+        address:
+          type: string
+          maxLength: 500
+        landmarks:
+          type: string
+          maxLength: 500
+        hours: {}
+        phones:
+          type: array
+          items:
+            type: string
+            maxLength: 30
+          maxItems: 8
+        email:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+        serviceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+        phoneNumberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+      required:
+      - name
+    BranchPage:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/BranchPayload'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    BranchPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        address:
+          type: string
+        landmarks:
+          type: string
+        hours: {}
+        phones:
+          type: array
+          items:
+            type: string
+        email:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        serviceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        phoneNumberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - address
+      - archivedAt
+      - email
+      - hours
+      - id
+      - landmarks
+      - name
+      - phones
     Call:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -1858,6 +3711,27 @@ components:
       - transferred
       - turns
       - type
+    ChallengeInput:
+      type: object
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        code:
+          type: string
+          writeOnly: true
+          pattern: ^[0-9]{6}$
+      required:
+      - challengeId
+      - code
+    ChallengeResponse:
+      type: object
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+      required:
+      - challengeId
     CommandInput:
       type: object
       properties:
@@ -1868,6 +3742,140 @@ components:
           maxItems: 10
       required:
       - args
+    CompanyInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 160
+        sphere:
+          $ref: '#/components/schemas/SphereEnum'
+        timezone:
+          type: string
+          maxLength: 64
+        currency:
+          $ref: '#/components/schemas/CurrencyEnum'
+        country:
+          oneOf:
+          - type: string
+            maxLength: 2
+            pattern: ^(?:[A-Za-z]{2})?$
+          - type: string
+            maxLength: 0
+        contactEmail:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        contactPhone:
+          type: string
+          maxLength: 30
+        hours: {}
+        settings: {}
+      required:
+      - name
+    CompanyPage:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CompanyPayload'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    CompanyPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        sphere:
+          type: string
+        timezone:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+        country:
+          type: string
+        contactEmail:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        contactPhone:
+          type: string
+        hours: {}
+        settings: {}
+        hasLogo:
+          type: boolean
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+        deletionRequestedAt:
+          type: string
+          format: date-time
+          nullable: true
+        role:
+          type: string
+          description: owner, admin, staff или accountant
+        organization:
+          allOf:
+          - $ref: '#/components/schemas/OrganizationReference'
+          nullable: true
+      required:
+      - archivedAt
+      - contactEmail
+      - contactPhone
+      - country
+      - currency
+      - deletionRequestedAt
+      - hasLogo
+      - hours
+      - id
+      - name
+      - organization
+      - role
+      - settings
+      - sphere
+      - status
+      - timezone
+    CompleteInput:
+      type: object
+      properties:
+        state:
+          type: string
+          maxLength: 160
+        code:
+          type: string
+          maxLength: 4096
+        browserToken:
+          type: string
+          maxLength: 128
+      required:
+      - browserToken
+      - code
+      - state
     Contact:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -1905,6 +3913,41 @@ components:
       required:
       - created_at
       - id
+    ContactInput:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          writeOnly: true
+          maxLength: 256
+        identifier:
+          type: string
+          maxLength: 254
+      required:
+      - currentPassword
+      - identifier
+    CurrencyEnum:
+      enum:
+      - KGS
+      - KZT
+      - RUB
+      - USD
+      type: string
+      description: |-
+        * `KGS` - KGS
+        * `KZT` - KZT
+        * `RUB` - RUB
+        * `USD` - USD
+    DepartmentInput:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RolesEnum'
+          maxItems: 5
+      required:
+      - roles
     Faq:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -1937,23 +3980,128 @@ components:
       - id
       - question
       - short_answer
+    Identifier:
+      type: object
+      properties:
+        identifier:
+          type: string
+          maxLength: 254
+      required:
+      - identifier
+    InvitationAccepted:
+      type: object
+      properties:
+        companyId:
+          type: string
+          format: uuid
+        member:
+          $ref: '#/components/schemas/MemberPayload'
+      required:
+      - companyId
+      - member
+    InvitationPage:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvitationPayload'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    InvitationPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          description: admin, staff или accountant
+        branchIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        delivery:
+          $ref: '#/components/schemas/InvitationPayloadDeliveryEnum'
+        inviteUrl:
+          type: string
+      required:
+      - acceptedAt
+      - branchIds
+      - delivery
+      - email
+      - expiresAt
+      - id
+      - revokedAt
+      - role
+    InvitationPayloadDeliveryEnum:
+      enum:
+      - unavailable
+      - manual
+      - smtp_accepted
+      type: string
+      description: |-
+        * `unavailable` - unavailable
+        * `manual` - manual
+        * `smtp_accepted` - smtp_accepted
     InviteInput:
       type: object
       properties:
-        token:
+        email:
           type: string
-          maxLength: 200
-        password:
-          type: string
-          writeOnly: true
-          maxLength: 200
-        name:
-          type: string
-          maxLength: 100
+          format: email
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+        delivery:
+          allOf:
+          - $ref: '#/components/schemas/InviteInputDeliveryEnum'
+          default: manual
+        branchIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
       required:
-      - name
-      - password
-      - token
+      - email
+      - role
+    InviteInputDeliveryEnum:
+      enum:
+      - manual
+      - email
+      type: string
+      description: |-
+        * `manual` - manual
+        * `email` - email
     Invoice:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -2010,6 +4158,16 @@ components:
         * `paid` - paid
         * `overdue` - overdue
         * `void` - void
+    LanguageEnum:
+      enum:
+      - ru
+      - ky
+      - en
+      type: string
+      description: |-
+        * `ru` - ru
+        * `ky` - ky
+        * `en` - en
     Lead:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -2103,28 +4261,157 @@ components:
     LoginInput:
       type: object
       properties:
+        identifier:
+          type: string
+          maxLength: 254
         email:
           type: string
           format: email
+        phone:
+          type: string
+          maxLength: 32
         password:
           type: string
           writeOnly: true
-          maxLength: 200
-        otp:
-          type: string
-          maxLength: 6
+          maxLength: 256
       required:
-      - email
       - password
-    LoginResponse:
+    LogoInput:
       type: object
       properties:
-        token:
+        logo:
           type: string
-        mfaRequired:
-          type: boolean
-        setupSecret:
+          format: uri
+      required:
+      - logo
+    MFAInput:
+      type: object
+      properties:
+        challengeId:
           type: string
+          format: uuid
+        otp:
+          type: string
+          writeOnly: true
+          pattern: ^[0-9]{6}$
+      required:
+      - challengeId
+      - otp
+    MemberPage:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberPayload'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    MemberPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+        name:
+          type: string
+        displayName:
+          type: string
+        email:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        role:
+          type: string
+          description: owner, admin, staff или accountant
+        permissions:
+          type: object
+          additionalProperties:
+            type: boolean
+        branchIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        serviceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        hours: {}
+        transferPhone:
+          type: string
+        disabledAt:
+          type: string
+          format: date-time
+          nullable: true
+        removedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - branchIds
+      - disabledAt
+      - displayName
+      - email
+      - hours
+      - id
+      - name
+      - permissions
+      - removedAt
+      - role
+      - serviceIds
+      - transferPhone
+      - userId
+    NewPassword:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          writeOnly: true
+          maxLength: 256
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 256
+      required:
+      - currentPassword
+      - password
+    OptionalSecret:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          writeOnly: true
+          maxLength: 256
+    OrganizationReference:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+      required:
+      - id
+      - name
     PaginatedBranchList:
       type: object
       required:
@@ -2355,19 +4642,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Ticket'
-    PatchedBranch:
+    PatchedBranchInput:
       type: object
-      description: Camel case contract shared with Next.js; JSON payload keys stay
-        untouched.
       properties:
-        id:
-          type: string
-          format: uuid
-          readOnly: true
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
         name:
           type: string
           maxLength: 160
@@ -2378,7 +4655,36 @@ components:
           type: string
           maxLength: 500
         hours: {}
-        phones: {}
+        phones:
+          type: array
+          items:
+            type: string
+            maxLength: 30
+          maxItems: 8
+        email:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+        serviceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+        phoneNumberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
     PatchedCall:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -2485,6 +4791,37 @@ components:
           format: uuid
           readOnly: true
           nullable: true
+    PatchedCompanyInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 160
+        sphere:
+          $ref: '#/components/schemas/SphereEnum'
+        timezone:
+          type: string
+          maxLength: 64
+        currency:
+          $ref: '#/components/schemas/CurrencyEnum'
+        country:
+          oneOf:
+          - type: string
+            maxLength: 2
+            pattern: ^(?:[A-Za-z]{2})?$
+          - type: string
+            maxLength: 0
+        contactEmail:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        contactPhone:
+          type: string
+          maxLength: 30
+        hours: {}
+        settings: {}
     PatchedContact:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -2646,6 +4983,43 @@ components:
           type: string
           format: uuid
           nullable: true
+    PatchedMemberInput:
+      type: object
+      properties:
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+        branchIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+        serviceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+        hours: {}
+        transferPhone:
+          type: string
+          maxLength: 30
+        displayName:
+          type: string
+          maxLength: 120
+        active:
+          type: boolean
+        permissions: {}
+    PatchedProfileFields:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        language:
+          $ref: '#/components/schemas/LanguageEnum'
+        notifications:
+          type: boolean
     PatchedResource:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -2780,6 +5154,26 @@ components:
         contact_phone:
           type: string
           maxLength: 20
+    PhotoInput:
+      type: object
+      properties:
+        photo:
+          type: string
+          format: uri
+      required:
+      - photo
+    PlatformMeOutput:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            type: string
+        tenantAccessGranted:
+          type: boolean
+      required:
+      - roles
+      - tenantAccessGranted
     PriceTypeEnum:
       enum:
       - exact
@@ -2798,6 +5192,92 @@ components:
       description: |-
         * `normal` - normal
         * `urgent` - urgent
+    ProfileResponse:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        language:
+          $ref: '#/components/schemas/LanguageEnum'
+        notifications:
+          type: boolean
+        email:
+          type: string
+          format: email
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        emailVerified:
+          type: boolean
+        phoneVerified:
+          type: boolean
+        mfaRequired:
+          type: boolean
+        hasPhoto:
+          type: boolean
+        mfaEnabled:
+          type: boolean
+        termsVersion:
+          type: string
+      required:
+      - email
+      - emailVerified
+      - hasPhoto
+      - mfaEnabled
+      - mfaRequired
+      - phone
+      - phoneVerified
+      - termsVersion
+    RefreshInput:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          writeOnly: true
+          maxLength: 128
+    RegisterInput:
+      type: object
+      properties:
+        identifier:
+          type: string
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 256
+        acceptedTerms:
+          type: boolean
+        name:
+          type: string
+          maxLength: 120
+      required:
+      - acceptedTerms
+      - identifier
+      - password
+    ResetInput:
+      type: object
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        code:
+          type: string
+          writeOnly: true
+          pattern: ^[0-9]{6}$
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 256
+        otp:
+          type: string
+          writeOnly: true
+          pattern: ^[0-9]{6}$
+      required:
+      - challengeId
+      - code
+      - password
     Resource:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -2829,6 +5309,30 @@ components:
       - created_at
       - id
       - name
+    RoleEnum:
+      enum:
+      - admin
+      - staff
+      - accountant
+      type: string
+      description: |-
+        * `admin` - admin
+        * `staff` - staff
+        * `accountant` - accountant
+    RolesEnum:
+      enum:
+      - sales
+      - moderator
+      - support
+      - finance
+      - engineer
+      type: string
+      description: |-
+        * `sales` - sales
+        * `moderator` - moderator
+        * `support` - support
+        * `finance` - finance
+        * `engineer` - engineer
     Service:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -2891,6 +5395,24 @@ components:
         * `chat` - chat
         * `call` - call
         * `demo` - demo
+    SphereEnum:
+      enum:
+      - autoservice
+      - salon
+      - clinic
+      - dental
+      - service
+      - polyclinic
+      - other
+      type: string
+      description: |-
+        * `autoservice` - autoservice
+        * `salon` - salon
+        * `clinic` - clinic
+        * `dental` - dental
+        * `service` - service
+        * `polyclinic` - polyclinic
+        * `other` - other
     Staff:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -2924,6 +5446,23 @@ components:
       - created_at
       - id
       - name
+    StartInput:
+      type: object
+      properties:
+        acceptedTerms:
+          type: boolean
+          default: false
+    StartOutput:
+      type: object
+      properties:
+        authorizationUrl:
+          type: string
+          format: uri
+        browserToken:
+          type: string
+      required:
+      - authorizationUrl
+      - browserToken
     StateEnum:
       enum:
       - received
@@ -2994,6 +5533,43 @@ components:
         * `offered` - offered
         * `taken` - taken
         * `cancelled` - cancelled
+    TokenInput:
+      type: object
+      properties:
+        token:
+          type: string
+          writeOnly: true
+          maxLength: 200
+      required:
+      - token
+    TokenResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+        refreshExpiresIn:
+          type: integer
+        mfaRequired:
+          type: boolean
+        challengeId:
+          type: string
+          format: uuid
+        setupSecret:
+          type: string
+        setupUri:
+          type: string
+    TransferInput:
+      type: object
+      properties:
+        memberId:
+          type: string
+          format: uuid
+      required:
+      - memberId
     TypeEnum:
       enum:
       - booking
@@ -3012,6 +5588,24 @@ components:
         * `reschedule` - reschedule
         * `callback` - callback
         * `other` - other
+    CoreApiError:
+      type: object
+      required:
+      - detail
+      - code
+      properties:
+        detail:
+          type: string
+          example: Проверьте формат полей.
+        code:
+          type: string
+          example: invalid
+        fields:
+          type: object
+          additionalProperties: true
+          example:
+            limit:
+            - Укажите целое число от 1 до 100.
   securitySchemes:
     BearerAuth:
       type: http

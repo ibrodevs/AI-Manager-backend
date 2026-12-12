@@ -24,6 +24,7 @@ from rest_framework import status
 
 from . import models as m
 from .middleware import set_tenant
+from .isolation import tenant_cache_key
 from .serializers import phone as normalize_phone
 
 log = logging.getLogger("core.telephony")
@@ -142,7 +143,7 @@ def admission_reasons(company):
 
 
 def cached_admission(company):
-    key = f"voice-admission:{company.pk}"
+    key = tenant_cache_key(company.pk, "voice-admission")
     cached = cache.get(key)
     if cached is not None:
         return cached
@@ -197,6 +198,8 @@ def route_call(data):
         locked = m.Company.objects.select_for_update().filter(pk=number.company_id).first()
         if not locked:
             return {"allowed": False, "reason": "unknown_route"}
+        if locked.status == "closed" or locked.archived_at:
+            return {"allowed": False, "reason": "company_inactive"}
         admission = cached_admission(locked)
         existing = m.Call.objects.filter(company=locked, external_id=external_id).first()
         if existing:
@@ -279,7 +282,9 @@ def run_call_turn(call_id, token, data):
     call = authorize_session(call_id, token)
     with transaction.atomic():
         set_tenant(call.company_id)
-        company = m.Company.objects.get(pk=call.company_id)
+        company = m.Company.objects.filter(pk=call.company_id, archived_at__isnull=True).exclude(status="closed").first()
+        if company is None:
+            raise PermissionDenied("Компания недоступна.")
         conv = call.conversation
         if conv is None:
             conv = m.Conversation.objects.create(company=company, channel="phone", external_id=call.external_id or str(call.pk))

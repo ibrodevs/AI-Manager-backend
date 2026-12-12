@@ -1,0 +1,6 @@
+{% extends "admin/change_list.html" %}
+{% block content %}
+<p>Для просмотра укажите ID компании из разрешённого обращения. Открытие данных фиксируется в журнале этой компании.</p>
+<form method="get"><label>ID компании <input name="tenant" value="{{ request.GET.tenant }}" required></label> <button type="submit">Открыть компанию</button></form>
+{{ block.super }}
+{% endblock %}

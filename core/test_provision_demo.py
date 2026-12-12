@@ -12,7 +12,7 @@ from core import models as m
 from core.auth import digest, issue_session, requires_mfa
 
 
-@override_settings(DEBUG=False)
+@override_settings(DEBUG=False, ALLOW_DEMO_PASSWORD_LOGIN=True)
 class ProvisionDemoTests(TestCase):
     def provision(self):
         with patch.dict("os.environ", {"PROVISION_PASSWORD": "Demo-test-password-2026"}):
@@ -32,14 +32,14 @@ class ProvisionDemoTests(TestCase):
         self.assertTrue(first.data["mfaRequired"])
         totp = pyotp.TOTP(first.data["setupSecret"])
         otp = totp.now()
-        second = client.post("/api/v1/auth/login/", {
-            **credentials, "otp": otp
+        second = client.post("/api/v1/auth/mfa/verify/", {
+            "challengeId": first.data["challengeId"], "otp": otp
         }, format="json")
         # An OTP generated at the end of a 30-second interval can expire while
         # the test client handles the request. Retry only after a real rollover.
         if second.status_code == 400 and totp.now() != otp:
-            second = client.post("/api/v1/auth/login/", {
-                **credentials, "otp": totp.now()
+            second = client.post("/api/v1/auth/mfa/verify/", {
+                "challengeId": first.data["challengeId"], "otp": totp.now()
             }, format="json")
         self.assertEqual(second.status_code, 200)
         client.credentials(HTTP_AUTHORIZATION="Bearer " + second.data["token"])

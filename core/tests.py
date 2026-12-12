@@ -672,23 +672,22 @@ class BusinessAPITests(TestCase):
         self.assertNotIn("token", r.data)
         otp = pyotp.TOTP(r.data["setupSecret"]).now()
         payload = {
-            "email": self.owner.email,
-            "password": "Strong-pass-9238",
+            "challengeId": r.data["challengeId"],
             "otp": otp,
         }
-        r = self.client.post("/api/v1/auth/login/", payload, format="json")
+        r = self.client.post("/api/v1/auth/mfa/verify/", payload, format="json")
         self.assertIn("token", r.data)
-        r = self.client.post("/api/v1/auth/login/", payload, format="json")
+        r = self.client.post("/api/v1/auth/mfa/verify/", payload, format="json")
         self.assertEqual(r.status_code, 400)
 
-    def test_disabling_members_revokes_sessions(self):
+    def test_disabling_members_revokes_tenant_access(self):
         member = m.Membership.objects.get(user=self.staff, company=self.a)
         token = issue_session(self.staff, True)
         self.assertEqual(
             self.cmd("disableMember", str(member.pk), None).status_code, 200
         )
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + token)
-        self.assertEqual(self.read("getCompany").status_code, 401)
+        self.assertEqual(self.read("getCompany").status_code, 404)
 
     def test_erasure_keeps_unrelated_delivery_and_realtime_in_same_company(self):
         target = m.Contact.objects.create(company=self.a, phone="+996555000145")
@@ -718,6 +717,15 @@ class BusinessAPITests(TestCase):
         self.assertEqual(self.cmd("eraseContact", str(contact.pk)).status_code, 200)
         wait.refresh_from_db()
         self.assertEqual((wait.status, wait.contact_name), ("waiting", "Other patient"))
+
+    def test_owner_rest_contact_erasure_uses_the_same_audited_cleanup(self):
+        contact = m.Contact.objects.create(company=self.a, name="Synthetic erasure")
+        call = m.Call.objects.create(company=self.a, contact=contact, summary="synthetic note")
+        response = self.client.delete(f"/api/v1/contacts/{contact.pk}/")
+        self.assertEqual(response.status_code, 204)
+        call.refresh_from_db()
+        self.assertEqual(call.summary, "")
+        self.assertTrue(m.Audit.objects.filter(company=self.a, action="contact.erase").exists())
 
     def test_erase_contact_removes_transcript_and_messages(self):
         contact = m.Contact.objects.create(
@@ -852,31 +860,15 @@ class ProviderAndInviteTests(TestCase):
     cmd = BusinessAPITests.cmd
     read = BusinessAPITests.read
 
-    def test_invitation_is_one_time_and_does_not_send_fake_email(self):
-        r = self.cmd(
-            "inviteMember", {"contact": "new.staff@example.com", "role": "staff"}
-        )
+    def test_legacy_invitation_links_are_manual_and_require_authenticated_acceptance(self):
+        r = self.cmd("inviteMember", {"contact": "new.staff@example.com", "role": "staff"})
         self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["delivery"], "manual")
         token = r.data["inviteUrl"].split("/invite/")[1]
         anonymous = APIClient()
-        payload = {
-            "token": token,
-            "password": "Unique-pass-9128",
-            "name": "Новый сотрудник",
-        }
-        r = anonymous.post("/api/v1/auth/accept-invite/", payload, format="json")
-        self.assertEqual(r.status_code, 201, r.data)
-        self.assertEqual(
-            anonymous.post(
-                "/api/v1/auth/accept-invite/", payload, format="json"
-            ).status_code,
-            404,
-        )
-        self.assertTrue(
-            m.Membership.objects.filter(
-                company=self.a, user__email="new.staff@example.com", role="staff"
-            ).exists()
-        )
+        self.assertEqual(anonymous.post("/api/v1/auth/accept-invite/", {"token": token}, format="json").status_code, 410)
+        self.assertEqual(anonymous.post("/api/v1/org/invitations/accept/", {"token": token}, format="json").status_code, 401)
+
 
     def test_provider_event_signature_idempotency_and_fifteen_second_rounding(self):
         import json, hmac, hashlib, time
