@@ -87,6 +87,8 @@ class ModerationLifecycle(TestCase):
         target=f'/api/v1/platform-management/control/companies/{self.c.pk}/'
         for state,expect in [('suspended',404),('active',200)]:
             changed=platform.patch(target,{'status':state,'reason':'Плановая проверка доступности кабинета'},format='json');self.assertEqual(changed.status_code,200,changed.data)
-            actual=self.own.get('/api/v1/read/leads/');self.assertEqual(actual.status_code,expect,actual.data)
+            actual=self.own.get('/api/v1/read/getCompany/');self.assertEqual(actual.status_code,expect,actual.data)
+            if expect==200:self.assertEqual(str(actual.data['id']),str(self.c.pk))
+            else:self.assertNotIn('name',actual.data)
         self.c.refresh_from_db();self.assertEqual(self.c.ai_mode,'off')
         self.assertEqual(PlatformOperationAudit.objects.filter(actor=user,action='company.status').count(),2)
