@@ -5,7 +5,6 @@ from django.db import transaction
 from django.utils import timezone
 from . import models as m
 from .middleware import set_tenant
-from .services import offer_next
 
 
 def operable_company_ids():
@@ -29,29 +28,14 @@ def outbound_email_configured():
 
 @shared_task
 def expire_offers():
-    # The dedicated allmanager_worker role can list companies; tenant data still requires set_tenant.
+    """Open scheduled clinic tickets and advance expired offers under tenant RLS."""
+    from .business_clinic import advance_locked
+
     for company_id in operable_company_ids():
         with transaction.atomic():
             company = lock_operable_company(company_id)
-            if company is None:
-                continue
-            m.Ticket.objects.filter(
-                company=company, status="closed", opens_at__lte=timezone.now()
-            ).update(status="open")
-            scopes = set()
-            for w in m.Waitlist.objects.select_for_update().filter(
-                company=company, status="offered", expires_at__lte=timezone.now()
-            ):
-                w.status = "expired"
-                w.save(update_fields=["status"])
-                scopes.add(w.scope)
-                if w.ticket:
-                    w.ticket.status = "open"
-                    w.ticket.contact_name = ""
-                    w.ticket.contact_phone = ""
-                    w.ticket.save()
-            for scope in scopes:
-                offer_next(company, scope)
+            if company is not None and company.sphere in ("clinic", "polyclinic"):
+                advance_locked(company, timezone.now())
 
 
 @shared_task
