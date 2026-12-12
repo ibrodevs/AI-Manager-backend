@@ -119,6 +119,7 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "ALL-менеджер API",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {"BusinessAssistantLanguageEnum": "core.business_onboarding.LANGUAGES"},
     "POSTPROCESSING_HOOKS": [
         "drf_spectacular.hooks.postprocess_schema_enums",
         "core.schema.document_error_envelope",

@@ -333,12 +333,11 @@ def read(c, name, id=None, days=30):
             for key, model in [
                 ("resources", m.Resource),
                 ("appointments", m.Appointment),
-                ("tickets", m.Ticket),
-                ("waitlist", m.Waitlist),
                 ("services", m.Service),
                 ("branches", m.Branch),
             ]
         }
+        calendar.update(tickets=[], waitlist=[])  # Clinic records have a dedicated registrar-only API.
         calendar["services"] = [service for service in calendar["services"] if service["active"]]
         return calendar
     if name == "getCall":
@@ -649,22 +648,9 @@ def command(c, name, a):
         return serialize(s.save(c, m.Contact, a[1], s.obj(c, m.Contact, a[0])))
     if name == "mergeContacts":
         s.demand(c, "owner")
-        primary = s.obj(c, m.Contact, a[0], True)
-        for id in a[1]:
-            if id == str(primary.pk):
-                continue
-            other = s.obj(c, m.Contact, id, True)
-            for model in [m.Lead, m.Call, m.Conversation, m.Appointment]:
-                model.objects.filter(company=c.company, contact=other).update(
-                    contact=primary
-                )
-            primary.tags = list(set(primary.tags + other.tags))
-            primary.channels = list(set(primary.channels + other.channels))
-            primary.interactions_count += other.interactions_count
-            other.delete()
-        primary.save()
-        s.audit(c, "contact.merge", primary.pk)
-        return None
+        # The destructive legacy command has been retired. Merge requires an
+        # actor- and tenant-bound preview on the business CRM route.
+        raise ValidationError("Используйте предварительный просмотр объединения контактов.")
     if name in ["eraseContact", "eraseByPhone"]:
         s.demand(c, "owner")
         contact = (
@@ -699,53 +685,17 @@ def command(c, name, a):
         return None
     if name == "setField":
         s.demand(c, "kb")
-        field = next(
-            (f for b in s.BLOCKS for f in b["fields"] if f["key"] == a[0]), None
-        )
-        if not field:
-            raise ValidationError("Неизвестное поле анкеты.")
-        if len(json.dumps(a[1], ensure_ascii=False)) > 10000:
-            raise ValidationError("Слишком длинное значение.")
-        value = a[1]
-        if a[0] == "style.languages" and value not in [None, ""]:
-            if not isinstance(value, (str, list)) or (isinstance(value, list) and not all(isinstance(item, str) for item in value)):
-                raise ValidationError("Выберите языки из списка.")
-            value = s.normalize_languages(value)
-        if value not in [None, ""]:
-            if field["kind"] == "select" and value not in field.get("options", []):
-                raise ValidationError("Выберите значение из списка.")
-            if field["kind"] == "hours":
-                if not isinstance(value, dict):
-                    raise ValidationError("Укажите график по дням.")
-                for day, ranges in value.items():
-                    if day not in [
-                        "mon",
-                        "tue",
-                        "wed",
-                        "thu",
-                        "fri",
-                        "sat",
-                        "sun",
-                    ] or not isinstance(ranges, list):
-                        raise ValidationError("Неверный график.")
-                    for hours in ranges:
-                        if (
-                            len(hours) != 2
-                            or not all(
-                                re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", x)
-                                for x in hours
-                            )
-                            or hours[0] >= hours[1]
-                        ):
-                            raise ValidationError("Неверный интервал графика.")
-            elif field["kind"] in ["text", "textarea"] and not isinstance(value, str):
-                raise ValidationError("Введите текст.")
+        from . import business_knowledge as kb
+        value = kb.validate_field(a[0], a[1])
+        m.Company.objects.select_for_update().get(pk=c.company.pk)
         q = s.draft(c.company)
         if value in [None, ""]:
             q.fields.pop(a[0], None)
         else:
             q.fields[a[0]] = value
-        q.save()
+        if isinstance(q.fields.get(kb.NA_KEY),dict):
+            q.fields[kb.NA_KEY].pop(a[0],None)
+        q.save(update_fields=["fields"])
         if a[0] in [
             "branch.address",
             "branch.landmarks",
@@ -1027,65 +977,15 @@ def command(c, name, a):
     if name == "updateAppointment":
         return serialize(s.book(c, a[1], a[0]))
     if name == "setAppointmentStatus":
+        from .business_calendar import set_status
         s.demand(c, "edit_ops")
-        appt = s.obj(c, m.Appointment, a[0], True)
+        appt = s.obj(c, m.Appointment, a[0])
         state = serializers.ChoiceField(
             choices=["booked", "cancelled", "done", "no_show"]
         ).run_validation(a[1])
-        if state == "booked" and appt.status != "held":
-            raise ValidationError("Подтвердить можно только ожидающую запись.")
-        if state in ["done", "no_show"] and appt.status != "booked":
-            raise ValidationError("Сначала подтвердите время записи.")
-        if appt.status in ["cancelled", "done", "no_show"]:
-            raise ValidationError("Эту запись нельзя изменить.")
-        appt.status = state
-        appt.save()
-        return serialize(appt)
-    if name == "addToWaitlist":
-        s.demand(c, "ops")
-        data = a[0]
-        m.Company.objects.select_for_update().get(pk=c.company.pk)
-        pos = (
-            m.Waitlist.objects.filter(company=c.company, scope=data["scope"]).aggregate(
-                n=Max("position")
-            )["n"]
-            or 0
-        ) + 1
-        w = s.save(c, m.Waitlist, {**data, "position": pos})
-        s.offer_next(c.company, w.scope)
-        return serialize(w)
-    if name == "offerToNext":
-        s.demand(c, "ops")
-        if not s.offer_next(c.company, a[0]):
-            raise ValidationError("Нет свободных талонов или ожидающих.")
-        return None
-    if name == "cancelTicket":
-        s.demand(c, "ops")
-        t = s.obj(c, m.Ticket, a[0], True)
-        if t.status not in ["taken", "offered"]:
-            raise ValidationError("Талон не занят.")
-        m.Waitlist.objects.filter(company=c.company, ticket=t, status="offered").update(
-            status="expired"
-        )
-        t.status = "open"
-        t.contact_name = ""
-        t.contact_phone = ""
-        t.save()
-        s.offer_next(c.company, t.specialty)
-        return serialize(t)
-    if name == "resolveOffer":
-        s.demand(c, "ops")
-        w = s.obj(c, m.Waitlist, a[0], True)
-        if w.status != "offered" or not w.expires_at or w.expires_at <= timezone.now():
-            raise ValidationError("Предложение истекло.")
-        w.status = "accepted" if a[1] else "removed"
-        w.save()
-        if w.ticket:
-            w.ticket.status = "taken" if a[1] else "open"
-            w.ticket.save()
-        if not a[1]:
-            s.offer_next(c.company, w.scope)
-        return None
+        return serialize(set_status(c, appt.pk, state))
+    if name in {"addToWaitlist", "offerToNext", "cancelTicket", "resolveOffer"}:
+        raise NotFound("Талоны и лист ожидания доступны в модуле поликлиники.")
     if name in [
         "takeChat",
         "returnToAi",
@@ -1229,7 +1129,7 @@ RESOURCES = {
     "staff": (m.Staff, "kb", []),
     "faq": (m.Faq, "kb", []),
     "resources": (m.Resource, "owner", []),
-    "tickets": (m.Ticket, "ops", []),
+    "tickets": (m.Ticket, "edit_ops", ["contact_name", "contact_phone"]),
     "invoices": (m.Invoice, "billing", ["status"]),
     "calls": (
         m.Call,
@@ -1260,12 +1160,19 @@ RESOURCE_SEARCH = {
 
 
 def make_viewset(model, access, readonly):
+    base_serializer = serializer_for(model, readonly)
+    if model is m.Ticket:
+        class LegacyTicketRead(base_serializer):
+            class Meta(base_serializer.Meta):
+                exclude = ["company", "contact_name", "contact_phone"]
+        base_serializer = LegacyTicketRead
+
     class ResourceViewSet(viewsets.ModelViewSet):
-        serializer_class = serializer_for(model, readonly)
+        serializer_class = base_serializer
         queryset = model.objects.none()
         lookup_value_converter = "uuid"
         # Branch writes go through the org API (validated archive, not hard delete).
-        http_method_names = (["get", "head", "options"] if model is m.Branch
+        http_method_names = (["get", "head", "options"] if model in (m.Branch, m.Ticket)
                              else ["get", "post", "patch", "delete", "head", "options"])
 
         def get_queryset(self):
@@ -1305,6 +1212,8 @@ def make_viewset(model, access, readonly):
             return super().create(request, *args, **kwargs)
 
         def perform_create(self, serializer):
+            if model is m.Resource and str(serializer.validated_data.get("kind", "")).startswith("clinic_"):
+                raise PermissionDenied("Создавайте клинические ресурсы в каталоге поликлиники.")
             kwargs = {"company": self.request.company}
             if model is m.Contact:
                 kwargs["created_by"] = self.request.user
@@ -1330,6 +1239,9 @@ def make_viewset(model, access, readonly):
             return super().partial_update(request, *args, **kwargs)
 
         def perform_update(self, serializer):
+            if model is m.Resource and (serializer.instance.kind.startswith("clinic_")
+                                        or str(serializer.validated_data.get("kind", "")).startswith("clinic_")):
+                raise PermissionDenied("Изменяйте клинический ресурс через каталог поликлиники.")
             instance = serializer.save()
             s.audit(self.request, "update", instance.pk)
 
@@ -1340,7 +1252,7 @@ def make_viewset(model, access, readonly):
                 with transaction.atomic():
                     command(self.request, "eraseContact", [str(instance.pk)])
                 return
-            if model in [m.Call, m.Invoice]:
+            if model in [m.Call, m.Invoice] or (model is m.Resource and instance.kind.startswith("clinic_")):
                 raise PermissionDenied("Удаление запрещено.")
             s.audit(self.request, "delete", instance.pk)
             instance.delete()
@@ -1503,6 +1415,12 @@ class ProviderEventView(APIView):
                     phone=phone(data["verifiedPhone"]),
                     defaults={"channels": [channel]},
                 )
+                from .business_crm import canonical_contact
+
+                contact = canonical_contact(company, contact)
+                if channel not in contact.channels:
+                    contact.channels = [*contact.channels, channel]
+                    contact.save(update_fields=["channels"])
                 conv.contact = contact
             receive(SimpleNamespace(company=company), conv, text)
             return Response({"conversationId": str(conv.pk)}, status=201)
