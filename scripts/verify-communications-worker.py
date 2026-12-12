@@ -43,8 +43,18 @@ def require(condition, note):
 
 
 require(not runtime_database_issues(),"Proof must use a restricted runtime role.")
-hb=CommunicationsWorkerHeartbeat.objects.filter(pk="communications").first()
-require(hb and hb.failed_count == 0 and timezone.now()-hb.checked_at<timedelta(seconds=15),"Independent worker heartbeat must be healthy.")
+# A newly launched independent process has to complete its first full pass over
+# the seeded companies. Require a fresh, healthy signal observed after this proof
+# starts; a stale previous run or a fixed sleep must not satisfy readiness.
+proof_started=timezone.now()
+heartbeat_deadline=time.monotonic()+35
+while time.monotonic()<heartbeat_deadline:
+    hb=CommunicationsWorkerHeartbeat.objects.filter(pk="communications").first()
+    if hb and hb.failed_count == 0 and hb.checked_at>=proof_started:
+        break
+    time.sleep(0.25)
+else:
+    raise SystemExit("No new healthy heartbeat observed from the independent worker.")
 cid, label = uuid4(), uuid4().hex[:10]
 hours={d:[{"start":"00:00","end":"23:59"}] for d in ("mon","tue","wed","thu","fri","sat","sun")}
 with transaction.atomic():
