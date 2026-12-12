@@ -1002,6 +1002,7 @@ def command(c, name, a):
         if not settings.DEBUG:
             raise PermissionDenied("Симуляция доступна только для локальной разработки.")
         s.demand(c, "ops")
+        m.Company.objects.select_for_update().get(pk=c.company.pk)
         data = a[0]
         conv = (
             s.obj(c, m.Conversation, data["conversationId"], True)
@@ -1013,7 +1014,7 @@ def command(c, name, a):
         text = serializers.CharField(min_length=1, max_length=1000).run_validation(
             data["body"]
         )
-        receive(c, conv, text)
+        conv=receive(c,conv,text)
         return serialize(conv)
     if name == "requestExport":
         s.demand(c, "owner")
@@ -1025,98 +1026,61 @@ def command(c, name, a):
 
 
 def receive(c, conv, text):
-    m.Message.objects.create(
-        company=c.company,
-        conversation=conv,
-        direction="in",
-        author="client",
-        body=text,
-        status="delivered",
-    )
-    conv.last_message = text
-    conv.last_message_at = timezone.now()
-    conv.unread += 1
-    conv.window_expires_at = timezone.now() + timedelta(hours=24)
-    if conv.state == "closed":
-        conv.state = "ai"
-    conv.save()
-    # Without a configured model route to a human rather than fabricating a response.
-    if conv.state in ["ai", "draft"]:
-        conv.needs_human = True
-        conv.save(update_fields=["needs_human"])
-    return conv
+    from .communications.inbox import ingest, thread_for
+
+    binding=thread_for(conv)
+    result,_,_=ingest(c.company.pk,conv.channel,binding.thread_key,str(uuid.uuid4()),text,
+                      contact_id=conv.contact_id)
+    return result
 
 
 def chat_command(c, name, a):
+    from .communications import inbox
+    from .communications.models_inbox import InboxRead
+
     s.demand(c, "ops")
+    if name == "createLeadFromChat":
+        m.Company.objects.select_for_update().get(pk=c.company.pk)
     conv = s.obj(c, m.Conversation, a[0], True)
     if name == "markRead":
-        conv.unread = 0
-    elif name == "takeChat":
-        conv.state = "operator"
-        conv.assignee = c.user
-        conv.needs_human = False
-        conv.messages.filter(status="draft").delete()
-    elif name == "returnToAi":
-        conv.state = "ai"
-        conv.assignee = None
+        conv.unread=0
+        conv.save(update_fields=["unread"])
+        last=m.Message.objects.filter(company=c.company,conversation=conv).order_by("-created_at","-id").first()
+        if last:
+            InboxRead.objects.update_or_create(company=c.company,conversation=conv,user=c.user,defaults={"read_at":last.created_at})
+    elif name in ("takeChat","returnToAi","closeChat"):
+        inbox.change_conversation(c,conv,{"takeChat":"take","returnToAi":"release","closeChat":"close"}[name])
     elif name == "setDraftMode":
-        conv.state = "draft" if a[1] else "ai"
-    elif name == "closeChat":
-        conv.state = "closed"
-        conv.unread = 0
-        conv.needs_human = False
+        if conv.state in ("operator","closed"):
+            raise ValidationError("Сначала верните диалог в очередь.")
+        before=(conv.state,conv.assignee_id)
+        conv.state="draft" if a[1] else "ai"
+        conv.save(update_fields=["state"])
+        inbox.log_action(conv,"draft_mode",actor=c.user,previous=before)
     elif name == "createLeadFromChat":
-        return serialize(
-            s.new_lead(
-                c,
-                dict(
-                    title=a[1],
-                    type="booking",
-                    contactId=str(conv.contact_id) if conv.contact else None,
-                    channel=conv.channel,
-                ),
-                source="chat",
-                source_id=conv.pk,
-            )
-        )
-    elif name in ["sendMessage", "approveDraft"]:
-        if conv.channel in ["whatsapp", "instagram", "facebook"] and (
-            not conv.window_expires_at or conv.window_expires_at <= timezone.now()
+        title=serializers.CharField(max_length=200).run_validation(a[1])
+        row,_=inbox.lead_from_conversation(c,conv,title)
+        return serialize(row)
+    elif name in ("sendMessage","approveDraft"):
+        if conv.channel in ("whatsapp","instagram","facebook") and (
+            not conv.window_expires_at or conv.window_expires_at<=timezone.now()
         ):
-            raise ValidationError(
-                "24-часовое окно закрыто. Подключите одобренные шаблоны провайдера."
-            )
-        if name == "approveDraft":
-            msg = conv.messages.filter(pk=a[1], status="draft").first()
-            if not msg:
+            raise ValidationError("24-часовое окно закрыто. Подключите одобренные шаблоны провайдера.")
+        if name=="approveDraft":
+            draft=conv.messages.filter(company=c.company,pk=a[1],status="draft").first()
+            if not draft:
                 raise NotFound("Черновик не найден.")
-            text = a[2] if len(a) > 2 and a[2] else msg.body
-            msg.delete()
+            text=a[2] if len(a)>2 and a[2] else draft.body
         else:
-            text = a[1]["body"]
-        text = serializers.CharField(min_length=1, max_length=4000).run_validation(text)
-        if conv.channel != "widget":
-            raise ValidationError("Отправка недоступна: провайдер канала не настроен.")
-        msg = m.Message.objects.create(
-            company=c.company,
-            conversation=conv,
-            direction="out",
-            author="operator",
-            author_id=str(c.user.pk),
-            body=text,
-            # Stored in the operator history; no visitor transport exists yet.
-            status="saved_local",
-        )
-        conv.state = "operator"
-        conv.assignee = c.user
-        conv.needs_human = False
-        conv.unread = 0
-        conv.last_message = text
-        conv.last_message_at = timezone.now()
-        conv.save()
-        return serialize(msg)
-    conv.save()
+            draft=None
+            text=a[1]["body"]
+        # Old callers don't have client-generated keys except approved drafts,
+        # so use a stable key where available and retain backward compatibility.
+        token=str(draft.pk) if draft else str(uuid.uuid4())
+        msg,_=inbox.staff_reply(c,conv,token,text,require_transport=True)
+        if draft:
+            draft.delete()
+        return {**serialize(msg),"status":inbox.status_of(msg)}
     return serialize(conv)
 
 
@@ -1387,43 +1351,21 @@ class ProviderEventView(APIView):
             return Response({"duplicate": True})
         kind = data.get("kind")
         if kind == "chat.inbound":
-            channel = serializers.ChoiceField(
-                choices=["widget", "telegram"]
-            ).run_validation(data.get("channel"))
-            external = serializers.CharField(
-                min_length=1, max_length=200
-            ).run_validation(data.get("externalId"))
-            conv = (
-                m.Conversation.objects.filter(
-                    company=company, channel=channel, external_id=external
-                )
-                .exclude(state="closed")
-                .order_by("-created_at")
-                .first()
-            )
-            if not conv:
-                conv = m.Conversation.objects.create(
-                    company=company, channel=channel, external_id=external
-                )
-            text = serializers.CharField(min_length=1, max_length=4000).run_validation(
-                data.get("body")
-            )
-            # Contacts merge across channels only using a verified E.164 from the gateway.
+            from .communications.inbox import ingest
+            channel=serializers.ChoiceField(choices=("widget","telegram")).run_validation(data.get("channel"))
+            external=serializers.CharField(min_length=1,max_length=200).run_validation(data.get("externalId"))
+            text=serializers.CharField(min_length=1,max_length=4000).run_validation(data.get("body"))
+            contact=None
             if data.get("verifiedPhone"):
-                contact, _ = m.Contact.objects.get_or_create(
-                    company=company,
-                    phone=phone(data["verifiedPhone"]),
-                    defaults={"channels": [channel]},
-                )
+                contact,_=m.Contact.objects.get_or_create(company=company,phone=phone(data["verifiedPhone"]),
+                    defaults={"channels":[channel]})
                 from .business_crm import canonical_contact
-
-                contact = canonical_contact(company, contact)
+                contact=canonical_contact(company,contact)
                 if channel not in contact.channels:
-                    contact.channels = [*contact.channels, channel]
+                    contact.channels=[*contact.channels,channel]
                     contact.save(update_fields=["channels"])
-                conv.contact = contact
-            receive(SimpleNamespace(company=company), conv, text)
-            return Response({"conversationId": str(conv.pk)}, status=201)
+            conv,_,created=ingest(company.pk,channel,external,event_id,text,contact_id=contact.pk if contact else None)
+            return Response({"conversationId":str(conv.pk)},status=201 if created else 200)
         if kind == "call.ended":
             external = serializers.CharField(
                 min_length=1, max_length=200
