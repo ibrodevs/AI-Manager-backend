@@ -207,7 +207,7 @@ def execute_approved_attempt(company_id, attempt_id, *, authorized_company_id=No
         return "awaiting_external"
     with transaction.atomic():
         set_tenant(company_id)
-        row=SyncAttempt.objects.select_for_update().select_related('connection','mapping').filter(company_id=company_id,pk=attempt_id).first()
+        row=SyncAttempt.objects.select_for_update(of=('self',)).select_related('connection','mapping').filter(company_id=company_id,pk=attempt_id).first()
         if not row:return 'not_found'
         if row.status!='awaiting_external':return row.status
         con,mp=row.connection,row.mapping
@@ -221,7 +221,7 @@ def execute_approved_attempt(company_id, attempt_id, *, authorized_company_id=No
     # The adapter exposes status/typed reason only; do not retain third-party data here.
     with transaction.atomic():
         set_tenant(company_id)
-        row=SyncAttempt.objects.select_for_update().select_related('connection','mapping').get(company_id=company_id,pk=attempt_id)
+        row=SyncAttempt.objects.select_for_update(of=('self',)).select_related('connection','mapping').get(company_id=company_id,pk=attempt_id)
         if row.status!='processing':return row.status
         row.status=out.status;row.reason=out.reason;row.finished_at=timezone.now()
         if row.connection.revision!=attempt_revision or row.connection.status=='disconnected':
