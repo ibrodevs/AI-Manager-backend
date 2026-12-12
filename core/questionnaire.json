@@ -42,7 +42,8 @@
           "clinic",
           "dental",
           "service",
-          "polyclinic"
+          "polyclinic",
+          "other"
         ]
       },
       {
@@ -156,7 +157,8 @@
         "level": "required",
         "kind": "textarea",
         "hint": "Как клиент записывается и что подтверждает",
-        "example": "Записываем по телефону, администратор подтверждает за день"
+        "example": "Записываем по телефону, администратор подтверждает за день",
+        "requiredWhen": "booking"
       },
       {
         "key": "booking.min_lead_time",
@@ -172,7 +174,8 @@
         "level": "required",
         "kind": "textarea",
         "hint": "Правила отмены и переноса",
-        "example": "Бесплатно за 3 часа до визита"
+        "example": "Бесплатно за 3 часа до визита",
+        "requiredWhen": "booking"
       },
       {
         "key": "booking.late",
@@ -185,14 +188,14 @@
       {
         "key": "booking.prepay",
         "label": "Предоплата",
-        "level": "optional",
+        "level": "recommended",
         "kind": "text",
         "hint": "Нужна ли и сколько"
       },
       {
         "key": "booking.bring",
         "label": "Что взять с собой",
-        "level": "optional",
+        "level": "recommended",
         "kind": "text",
         "hint": "Документы, вещи",
         "example": "Техпаспорт"
@@ -274,8 +277,15 @@
         "requiredWhen": "has_promo"
       },
       {
+        "key": "promo.discounts",
+        "label": "Скидки",
+        "hint": "Кому полагается скидка и в каком размере",
+        "level": "optional",
+        "kind": "text"
+      },
+      {
         "key": "promo.loyalty",
-        "label": "Лояльность",
+        "label": "Сертификаты и лояльность",
         "level": "optional",
         "kind": "text",
         "hint": "Скидки постоянным"
@@ -289,7 +299,15 @@
     "weight": 10,
     "phase1a": true,
     "table": "faq",
-    "fields": []
+    "fields": [
+      {
+        "key": "faq.templateSkipped",
+        "label": "Неприменимые вопросы шаблона",
+        "level": "optional",
+        "kind": "list",
+        "hint": "Выбранные вопросы, которые не относятся к компании"
+      }
+    ]
   },
   {
     "id": 9,
@@ -413,7 +431,8 @@
         "hint": "Перевод звонка или заявка на перезвон",
         "options": [
           "transfer",
-          "callback"
+          "callback",
+          "message"
         ]
       },
       {
@@ -497,7 +516,7 @@
       {
         "key": "style.chat",
         "label": "Стиль в чатах",
-        "level": "optional",
+        "level": "recommended",
         "kind": "text",
         "hint": "Длина, эмодзи"
       }
@@ -551,10 +570,17 @@
     "fields": [
       {
         "key": "examples.files",
-        "label": "Записи или переписки",
+        "label": "Хорошие примеры",
+        "hint": "Три–пять обезличенных диалогов или расшифровок. Документы можно добавить в каталог.",
+        "level": "recommended",
+        "kind": "list"
+      },
+      {
+        "key": "examples.negative",
+        "label": "Как не нужно отвечать",
+        "hint": "Один–два обезличенных примера с пояснениями",
         "level": "optional",
-        "kind": "list",
-        "hint": "3–5 штук; персональные данные маскируются автоматически"
+        "kind": "list"
       }
     ]
   },
@@ -570,21 +596,246 @@
         "label": "С какими марками работаете",
         "level": "optional",
         "kind": "list",
-        "hint": "Для автосервиса"
+        "hint": "Для автосервиса",
+        "spheres": [
+          "autoservice"
+        ]
       },
       {
         "key": "sphere.diagnostics",
         "label": "Диагностика",
         "level": "optional",
         "kind": "text",
-        "hint": "Стоимость и длительность"
+        "hint": "Стоимость и длительность",
+        "spheres": [
+          "autoservice"
+        ]
       },
       {
         "key": "sphere.parts",
         "label": "Запчасти",
         "level": "optional",
         "kind": "text",
-        "hint": "Свои или клиента"
+        "hint": "Свои или клиента",
+        "spheres": [
+          "autoservice"
+        ]
+      },
+      {
+        "key": "sphere.tow",
+        "label": "Эвакуатор",
+        "hint": "Зона, график и условия эвакуации",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "autoservice"
+        ]
+      },
+      {
+        "key": "sphere.waiting_area",
+        "label": "Зона ожидания",
+        "hint": "Зона ожидания, Wi-Fi, парковка",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "autoservice"
+        ]
+      },
+      {
+        "key": "sphere.master_levels",
+        "label": "Уровни мастеров и цены",
+        "hint": "Что влияет на цену и как выбрать уровень",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "salon"
+        ]
+      },
+      {
+        "key": "sphere.materials",
+        "label": "Материалы и бренды",
+        "hint": "Используемые материалы и бренды",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "salon"
+        ]
+      },
+      {
+        "key": "sphere.allergy",
+        "label": "Тест на аллергию",
+        "hint": "Когда и к кому направлять для проверки",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "salon"
+        ]
+      },
+      {
+        "key": "sphere.children",
+        "label": "Услуги детям",
+        "hint": "Возраст и условия записи",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "salon"
+        ]
+      },
+      {
+        "key": "sphere.first_visit",
+        "label": "Первичная консультация",
+        "hint": "Как записаться и что взять",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "clinic",
+          "dental"
+        ]
+      },
+      {
+        "key": "sphere.tests",
+        "label": "Снимки и анализы",
+        "hint": "Какие документы принести по правилам клиники",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "clinic",
+          "dental"
+        ]
+      },
+      {
+        "key": "sphere.specialists",
+        "label": "Врачи по направлениям",
+        "hint": "Врач и специализация",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "clinic",
+          "dental"
+        ]
+      },
+      {
+        "key": "sphere.urgent_route",
+        "label": "Маршрут срочных обращений",
+        "hint": "Контакты для передачи человеку; без диагностики",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "clinic",
+          "dental"
+        ]
+      },
+      {
+        "key": "sphere.documents",
+        "label": "Документы",
+        "hint": "Документы по правилам учреждения",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "clinic",
+          "dental",
+          "polyclinic"
+        ]
+      },
+      {
+        "key": "sphere.districts",
+        "label": "Участки и прикрепление",
+        "hint": "Улицы, дома и ответственный участок",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "polyclinic"
+        ]
+      },
+      {
+        "key": "sphere.ticket_release",
+        "label": "Открытие талонов",
+        "hint": "Дни и время открытия",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "polyclinic"
+        ]
+      },
+      {
+        "key": "sphere.clinicians",
+        "label": "Кабинеты и врачи",
+        "hint": "Врачи, кабинет и справочный график",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "polyclinic"
+        ]
+      },
+      {
+        "key": "sphere.coverage",
+        "label": "ОМС и платные услуги",
+        "hint": "Какие услуги доступны по полису",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "polyclinic"
+        ]
+      },
+      {
+        "key": "sphere.home_visits",
+        "label": "Вызов на дом",
+        "hint": "Справочные часы и порядок",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "polyclinic"
+        ]
+      },
+      {
+        "key": "sphere.certificates",
+        "label": "Справки",
+        "hint": "Способы и условия получения",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "polyclinic"
+        ]
+      },
+      {
+        "key": "sphere.coverage_area",
+        "label": "Зона выезда",
+        "hint": "Районы, где доступен выезд",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "service"
+        ]
+      },
+      {
+        "key": "sphere.travel_fee",
+        "label": "Стоимость выезда",
+        "hint": "Тарифы или условия расчёта",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "service"
+        ]
+      },
+      {
+        "key": "sphere.urgent_visits",
+        "label": "Срочный вызов",
+        "hint": "Справочный порядок вызова",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "service"
+        ]
+      },
+      {
+        "key": "sphere.work_warranty",
+        "label": "Гарантия на работы",
+        "hint": "Срок и условия гарантии",
+        "level": "recommended",
+        "kind": "text",
+        "spheres": [
+          "service"
+        ]
       }
     ]
   }
