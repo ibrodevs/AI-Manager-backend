@@ -3,7 +3,9 @@
 amqp==5.4.2
     # via kombu
 asgiref==3.13.0
-    # via django
+    # via
+    #   django
+    #   django-cors-headers
 attrs==26.1.0
     # via
     #   jsonschema
@@ -27,17 +29,20 @@ click-plugins==1.1.1.2
 click-repl==0.4.1
     # via celery
 cryptography==50.0.2
-    # via -r requirements.in
+    # via
+    #   -r requirements.in
+    #   pyjwt
 dj-database-url==3.1.2
     # via -r requirements.in
-django-cors-headers==4.9.0
-    # via -r requirements.in
-django==5.2.19
+django==5.2.20
     # via
     #   -r requirements.in
     #   dj-database-url
+    #   django-cors-headers
     #   djangorestframework
     #   drf-spectacular
+django-cors-headers==4.9.0
+    # via -r requirements.in
 djangorestframework==3.18.3
     # via
     #   -r requirements.in
@@ -66,11 +71,13 @@ psycopg-binary==3.3.8
     # via psycopg
 pycparser==3.12
     # via cffi
+pyjwt==2.15.1
+    # via -r requirements.in
 pyotp==2.10.0
     # via -r requirements.in
 python-dateutil==2.9.0.post0
     # via celery
-python-dotenv==1.2.1
+python-dotenv==1.2.2
     # via -r requirements.in
 pyyaml==6.0.3
     # via drf-spectacular
@@ -105,6 +112,4 @@ vine==5.1.0
 wcwidth==0.9.4
     # via prompt-toolkit
 whitenoise==6.12.0
-    # via -r requirements.in
-pyjwt[crypto]==2.15.1
     # via -r requirements.in

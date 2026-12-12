@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install -r requirements.txt
+      - name: Review pinned public Python dependencies
+        run: python scripts/check-pypi-lock.py
       - name: Verify PostgreSQL connection before tests
         run: |
           python - <<'PYTHON'
@@ -76,5 +78,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '24'}
       - run: pnpm install --frozen-lockfile
+      - name: Review pinned public legacy dependencies
+        run: pnpm audit --audit-level=high --registry=https://registry.npmjs.org
       - run: pnpm typecheck
       - run: pnpm test
