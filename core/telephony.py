@@ -436,6 +436,10 @@ def expire_stale_calls(now=None):
                 call.billed_seconds = _billed_seconds(call.duration_s)
             call.lease_expires_at = None
             call.save()
+            from .gateway6.events import call_lifecycle
+            from .platform5.access import company_scope
+            with company_scope(call.company_id):
+                call_lifecycle(call, finished=True, missed=call.connected_at is None, occurred_at=call.ended_at)
             finished += 1
         _set_guc("app.voice_sweeper", "off")
     return finished
@@ -502,6 +506,8 @@ def record_transfer_result(call, transfer_id, result, wait_ms):
         attempt.status = "answered"
         attempt.answered_at = now
         attempt.save()
+        from .gateway6.events import call_lifecycle
+        call_lifecycle(call, transferred=True, occurred_at=now, transfer_key=attempt.pk)
         return {"status": "answered", "message": "", "leadNumber": None, "needsPhone": False}
     attempt.status = result
     conv = call.conversation

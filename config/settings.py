@@ -242,3 +242,6 @@ GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "")
 
 # Explicit default-off gates. A configured credential is not consent to send.
 COMMUNICATIONS_OUTBOUND_ENABLED = os.environ.get("COMMUNICATIONS_OUTBOUND_ENABLED", "0") == "1"
+
+# Dedicated isolated, deny-by-default, provider-free gateway. No transport credentials.
+GATEWAY6_SYNTHETIC_ENABLED = os.environ.get("GATEWAY6_SYNTHETIC_ENABLED") == "1"

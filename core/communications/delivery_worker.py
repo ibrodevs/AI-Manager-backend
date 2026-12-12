@@ -60,7 +60,7 @@ def tick(restrict_company=None, budget=50):
                     recover_human_timeouts(company_id)
                     observe_limits(company, now)
             for i in range(budget):
-                if not process_next(company_id):
+                if not process_next(company_id, include_gateway_events=True, prefer_gateway_events=(i % 5 == 4)):
                     break
                 processed += 1
         except Exception:

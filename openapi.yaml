@@ -3,6 +3,1452 @@ info:
   title: ALL-менеджер API
   version: 1.0.0
 paths:
+  /api/v1/ai-gateway/invoke/:
+    post:
+      operationId: ai_gateway_invoke
+      description: Invoke one allowlisted operation with an operation-specific input
+        schema. Mutations require an opaque idempotency key; retries recheck live
+        policy.
+      parameters:
+      - in: header
+        name: X-Company-ID
+        schema:
+          type: string
+        description: Exact tenant UUID. Owners only, with confirmed recent 2FA.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GatewayInvokeInput'
+            examples:
+              ReadAuthorizedCompanyInformation:
+                value:
+                  sessionId: 3a673062-0868-42d9-9d7c-03f28501ace6
+                  operation: get_company_info
+                  arguments: {}
+                summary: Read authorized company information
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayInvokeOutput'
+              examples:
+                SavedSyntheticResult:
+                  value:
+                    sessionId: 3a673062-0868-42d9-9d7c-03f28501ace6
+                    operation: get_company_info
+                    result:
+                      name: Synthetic Company
+                    replayed: false
+                    mode: synthetic
+                  summary: Saved synthetic result
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+              examples:
+                ExplicitTenantConsentRequired:
+                  value:
+                    detail: Нет действующего согласия для этого тестового диалога.
+                    code: gateway_consent_required
+                  summary: Explicit tenant consent required
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+      x-gateway-contract:
+        version: 1
+        tenant: X-Company-ID
+        realProvider: not_connected
+        identity: owner MFA, authorized tenant, individual unexpired consent, scoped
+          session
+        mutations: Require idempotencyKey. Replay rechecks live permissions. Unknown
+          external delivery is never replayed.
+        functions:
+          add_to_waitlist:
+            mutates: true
+            planFeature: clinic
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                contactId:
+                  type: string
+                  format: uuid
+                specialtyId:
+                  type: string
+                  format: uuid
+                doctorId:
+                  type: string
+                  format: uuid
+                districtId:
+                  type: string
+                  format: uuid
+                startsAt:
+                  type: string
+                  format: date-time
+                endsAt:
+                  type: string
+                  format: date-time
+                consent:
+                  type: boolean
+                contactPreference:
+                  type: string
+                  enum:
+                  - sms
+                  - callback
+              required:
+              - startsAt
+              - endsAt
+              - consent
+              - contactPreference
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                waitlistId:
+                  type: string
+                  format: uuid
+                state:
+                  type: string
+                position:
+                  type: integer
+                  nullable: true
+                expiresAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+              required:
+              - waitlistId
+              - state
+              - position
+              - expiresAt
+          cancel_booking:
+            mutates: true
+            planFeature: calendar
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                bookingId:
+                  type: string
+                  format: uuid
+              required:
+              - bookingId
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                bookingId:
+                  type: string
+                  format: uuid
+                startsAt:
+                  type: string
+                  format: date-time
+                endsAt:
+                  type: string
+                  format: date-time
+                status:
+                  type: string
+                resourceId:
+                  type: string
+                  format: uuid
+                serviceId:
+                  type: string
+                  format: uuid
+                  nullable: true
+              required:
+              - bookingId
+              - startsAt
+              - endsAt
+              - status
+              - resourceId
+              - serviceId
+          create_booking:
+            mutates: true
+            planFeature: calendar
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                startsAt:
+                  type: string
+                  format: date-time
+                resourceId:
+                  type: string
+                  format: uuid
+                serviceId:
+                  type: string
+                  format: uuid
+                contactId:
+                  type: string
+                  format: uuid
+                leadId:
+                  type: string
+                  format: uuid
+              required:
+              - startsAt
+              - resourceId
+              - serviceId
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                bookingId:
+                  type: string
+                  format: uuid
+                startsAt:
+                  type: string
+                  format: date-time
+                endsAt:
+                  type: string
+                  format: date-time
+                status:
+                  type: string
+                resourceId:
+                  type: string
+                  format: uuid
+                serviceId:
+                  type: string
+                  format: uuid
+                  nullable: true
+              required:
+              - bookingId
+              - startsAt
+              - endsAt
+              - status
+              - resourceId
+              - serviceId
+          create_customer:
+            mutates: true
+            planFeature: crm
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                phone:
+                  type: string
+                  maxLength: 32
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+              required:
+              - name
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                contactId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                found:
+                  type: boolean
+                created:
+                  type: boolean
+              required:
+              - contactId
+              - found
+              - created
+          create_lead:
+            mutates: true
+            planFeature: crm
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                contactId:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+                  maxLength: 200
+                type:
+                  type: string
+                  enum:
+                  - booking
+                  - consultation
+                  - order
+                  - complaint
+                  - reschedule
+                  - callback
+                  - other
+                  default: other
+                priority:
+                  type: string
+                  enum:
+                  - normal
+                  - urgent
+                  default: normal
+              required:
+              - title
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                leadId:
+                  type: string
+                  format: uuid
+                number:
+                  type: integer
+                status:
+                  type: string
+                  enum:
+                  - new
+                  - in_progress
+                  - awaiting_reply
+                  - scheduled
+                  - completed
+                  - cancelled
+                  - closed
+                created:
+                  type: boolean
+              required:
+              - leadId
+              - number
+              - status
+              - created
+          find_customer:
+            mutates: false
+            planFeature: crm
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                contactId:
+                  type: string
+                  format: uuid
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                contactId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                found:
+                  type: boolean
+                created:
+                  type: boolean
+              required:
+              - contactId
+              - found
+              - created
+          finish_conversation:
+            mutates: true
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties: {}
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                conversationId:
+                  type: string
+                  format: uuid
+                state:
+                  type: string
+                assigneeId:
+                  type: integer
+                  nullable: true
+                externalDelivery:
+                  type: boolean
+              required:
+              - conversationId
+              - state
+              - assigneeId
+              - externalDelivery
+          get_assistant_config:
+            mutates: false
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties: {}
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                publishedAt:
+                  type: string
+                  format: date-time
+                configurationState:
+                  type: string
+                  enum:
+                  - published
+                  - unavailable
+                configurationVersion:
+                  type: integer
+                  nullable: true
+                configuration:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    configuredMode:
+                      type: string
+                    primaryLanguage:
+                      type: string
+                      nullable: true
+                    additionalLanguages:
+                      type: array
+                      items:
+                        type: string
+                    tone:
+                      type: string
+                      nullable: true
+                  required:
+                  - configuredMode
+                  - primaryLanguage
+                  - additionalLanguages
+                  - tone
+                  nullable: true
+                providerState:
+                  type: string
+                  enum:
+                  - not_connected_in_gateway
+              required:
+              - version
+              - publishedAt
+              - configurationState
+              - configurationVersion
+              - configuration
+              - providerState
+          get_available_slots:
+            mutates: false
+            planFeature: calendar
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                resourceId:
+                  type: string
+                  format: uuid
+                serviceId:
+                  type: string
+                  format: uuid
+                date:
+                  type: string
+                  format: date
+              required:
+              - resourceId
+              - serviceId
+              - date
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                timezone:
+                  type: string
+                configured:
+                  type: boolean
+                slots:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      startsAt:
+                        type: string
+                        format: date-time
+                      endsAt:
+                        type: string
+                        format: date-time
+                    required:
+                    - startsAt
+                    - endsAt
+              required:
+              - timezone
+              - configured
+              - slots
+          get_branches:
+            mutates: false
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 40
+                  default: 20
+                offset:
+                  type: integer
+                  minimum: 0
+                  maximum: 5000
+                  default: 0
+                branchId:
+                  type: string
+                  format: uuid
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                publishedAt:
+                  type: string
+                  format: date-time
+                nextOffset:
+                  type: integer
+                  nullable: true
+                items:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      address:
+                        type: string
+                        nullable: true
+                    required:
+                    - id
+                    - name
+                    - address
+              required:
+              - version
+              - publishedAt
+              - nextOffset
+              - items
+          get_company_info:
+            mutates: false
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties: {}
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                publishedAt:
+                  type: string
+                  format: date-time
+                name:
+                  type: string
+                  nullable: true
+                sphere:
+                  type: string
+                  nullable: true
+                timezone:
+                  type: string
+                  nullable: true
+                currency:
+                  type: string
+                  nullable: true
+                description:
+                  type: string
+                  nullable: true
+              required:
+              - version
+              - publishedAt
+              - name
+              - sphere
+              - timezone
+              - currency
+              - description
+          get_employees:
+            mutates: false
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 40
+                  default: 20
+                offset:
+                  type: integer
+                  minimum: 0
+                  maximum: 5000
+                  default: 0
+                branchId:
+                  type: string
+                  format: uuid
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                publishedAt:
+                  type: string
+                  format: date-time
+                nextOffset:
+                  type: integer
+                  nullable: true
+                items:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      branchId:
+                        type: string
+                        format: uuid
+                        nullable: true
+                      specialties:
+                        type: array
+                        items:
+                          type: string
+                      languages:
+                        type: array
+                        items:
+                          type: string
+                      bookable:
+                        type: boolean
+                    required:
+                    - id
+                    - branchId
+                    - specialties
+                    - languages
+                    - bookable
+              required:
+              - version
+              - publishedAt
+              - nextOffset
+              - items
+          get_faq:
+            mutates: false
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 40
+                  default: 20
+                offset:
+                  type: integer
+                  minimum: 0
+                  maximum: 5000
+                  default: 0
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                publishedAt:
+                  type: string
+                  format: date-time
+                nextOffset:
+                  type: integer
+                  nullable: true
+                items:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      question:
+                        type: string
+                      answer:
+                        type: string
+                    required:
+                    - question
+                    - answer
+              required:
+              - version
+              - publishedAt
+              - nextOffset
+              - items
+          get_knowledge_base:
+            mutates: false
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 40
+                  default: 20
+                offset:
+                  type: integer
+                  minimum: 0
+                  maximum: 5000
+                  default: 0
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                publishedAt:
+                  type: string
+                  format: date-time
+                nextOffset:
+                  type: integer
+                  nullable: true
+                items:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      kind:
+                        type: string
+                      title:
+                        type: string
+                      body:
+                        type: string
+                    required:
+                    - id
+                    - kind
+                    - title
+                    - body
+              required:
+              - version
+              - publishedAt
+              - nextOffset
+              - items
+          get_prices:
+            mutates: false
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 40
+                  default: 20
+                offset:
+                  type: integer
+                  minimum: 0
+                  maximum: 5000
+                  default: 0
+                serviceId:
+                  type: string
+                  format: uuid
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                publishedAt:
+                  type: string
+                  format: date-time
+                nextOffset:
+                  type: integer
+                  nullable: true
+                items:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      serviceId:
+                        type: string
+                        format: uuid
+                      priceType:
+                        type: string
+                        enum:
+                        - exact
+                        - range
+                        - after_inspection
+                      amountMinMinor:
+                        type: integer
+                        nullable: true
+                      amountMaxMinor:
+                        type: integer
+                        nullable: true
+                      currency:
+                        type: string
+                    required:
+                    - serviceId
+                    - priceType
+                    - amountMinMinor
+                    - amountMaxMinor
+                    - currency
+              required:
+              - version
+              - publishedAt
+              - nextOffset
+              - items
+          get_services:
+            mutates: false
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 40
+                  default: 20
+                offset:
+                  type: integer
+                  minimum: 0
+                  maximum: 5000
+                  default: 0
+                serviceId:
+                  type: string
+                  format: uuid
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                publishedAt:
+                  type: string
+                  format: date-time
+                nextOffset:
+                  type: integer
+                  nullable: true
+                items:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      description:
+                        type: string
+                        nullable: true
+                      durationMin:
+                        type: integer
+                        nullable: true
+                    required:
+                    - id
+                    - name
+                    - description
+                    - durationMin
+              required:
+              - version
+              - publishedAt
+              - nextOffset
+              - items
+          get_waitlist_status:
+            mutates: false
+            planFeature: clinic
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                waitlistId:
+                  type: string
+                  format: uuid
+              required:
+              - waitlistId
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                waitlistId:
+                  type: string
+                  format: uuid
+                state:
+                  type: string
+                position:
+                  type: integer
+                  nullable: true
+                expiresAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+              required:
+              - waitlistId
+              - state
+              - position
+              - expiresAt
+          get_working_hours:
+            mutates: false
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 40
+                  default: 20
+                offset:
+                  type: integer
+                  minimum: 0
+                  maximum: 5000
+                  default: 0
+                branchId:
+                  type: string
+                  format: uuid
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                publishedAt:
+                  type: string
+                  format: date-time
+                nextOffset:
+                  type: integer
+                  nullable: true
+                items:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      branchId:
+                        type: string
+                        format: uuid
+                      hours:
+                        type: object
+                        additionalProperties:
+                          type: array
+                          items:
+                            type: object
+                            additionalProperties: false
+                            properties:
+                              start:
+                                type: string
+                              end:
+                                type: string
+                            required:
+                            - start
+                            - end
+                    required:
+                    - branchId
+                    - hours
+              required:
+              - version
+              - publishedAt
+              - nextOffset
+              - items
+          request_callback:
+            mutates: true
+            planFeature: crm
+            arguments:
+              type: object
+              additionalProperties: false
+              properties: {}
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                objectId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                state:
+                  type: string
+                externalDelivery:
+                  type: boolean
+              required:
+              - objectId
+              - state
+              - externalDelivery
+          reschedule_booking:
+            mutates: true
+            planFeature: calendar
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                bookingId:
+                  type: string
+                  format: uuid
+                startsAt:
+                  type: string
+                  format: date-time
+                resourceId:
+                  type: string
+                  format: uuid
+                serviceId:
+                  type: string
+                  format: uuid
+              required:
+              - bookingId
+              - startsAt
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                bookingId:
+                  type: string
+                  format: uuid
+                startsAt:
+                  type: string
+                  format: date-time
+                endsAt:
+                  type: string
+                  format: date-time
+                status:
+                  type: string
+                resourceId:
+                  type: string
+                  format: uuid
+                serviceId:
+                  type: string
+                  format: uuid
+                  nullable: true
+              required:
+              - bookingId
+              - startsAt
+              - endsAt
+              - status
+              - resourceId
+              - serviceId
+          save_call:
+            mutates: true
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                direction:
+                  type: string
+                  enum:
+                  - incoming
+                  - outgoing
+                  default: incoming
+                durationSeconds:
+                  type: integer
+                  minimum: 0
+                  maximum: 14400
+                  default: 0
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                objectId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                state:
+                  type: string
+                externalDelivery:
+                  type: boolean
+              required:
+              - objectId
+              - state
+              - externalDelivery
+          save_message:
+            mutates: true
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                body:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+              required:
+              - body
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                objectId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                state:
+                  type: string
+                externalDelivery:
+                  type: boolean
+              required:
+              - objectId
+              - state
+              - externalDelivery
+          save_summary:
+            mutates: true
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 3000
+                callId:
+                  type: string
+                  format: uuid
+              required:
+              - text
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                objectId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                state:
+                  type: string
+                externalDelivery:
+                  type: boolean
+              required:
+              - objectId
+              - state
+              - externalDelivery
+          save_transcript:
+            mutates: true
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                messageId:
+                  type: string
+                  format: uuid
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 8000
+              required:
+              - messageId
+              - text
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                objectId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                state:
+                  type: string
+                externalDelivery:
+                  type: boolean
+              required:
+              - objectId
+              - state
+              - externalDelivery
+          send_notification:
+            mutates: true
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                channel:
+                  type: string
+                  enum:
+                  - in_app
+                  - email
+                  - sms
+                  - telegram
+                  - whatsapp
+                  default: in_app
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                objectId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                state:
+                  type: string
+                externalDelivery:
+                  type: boolean
+              required:
+              - objectId
+              - state
+              - externalDelivery
+          transfer_to_operator:
+            mutates: true
+            planFeature: null
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                assigneeId:
+                  type: integer
+                  minimum: 1
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                conversationId:
+                  type: string
+                  format: uuid
+                state:
+                  type: string
+                assigneeId:
+                  type: integer
+                  nullable: true
+                externalDelivery:
+                  type: boolean
+              required:
+              - conversationId
+              - state
+              - assigneeId
+              - externalDelivery
+          update_lead:
+            mutates: true
+            planFeature: crm
+            arguments:
+              type: object
+              additionalProperties: false
+              properties:
+                leadId:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                  enum:
+                  - new
+                  - in_progress
+                  - awaiting_reply
+                  - scheduled
+                  - completed
+                  - cancelled
+                  - closed
+              required:
+              - leadId
+              - status
+            result:
+              type: object
+              additionalProperties: false
+              properties:
+                leadId:
+                  type: string
+                  format: uuid
+                number:
+                  type: integer
+                status:
+                  type: string
+                  enum:
+                  - new
+                  - in_progress
+                  - awaiting_reply
+                  - scheduled
+                  - completed
+                  - cancelled
+                  - closed
+                created:
+                  type: boolean
+              required:
+              - leadId
+              - number
+              - status
+              - created
+  /api/v1/ai-gateway/start/:
+    post:
+      operationId: ai_gateway_start
+      description: Start or resume the same synthetic dialogue for its owner after
+        the old authentication expires or is revoked.
+      parameters:
+      - in: header
+        name: X-Company-ID
+        schema:
+          type: string
+        description: Exact tenant UUID. Owners only, with confirmed recent 2FA.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GatewayStartInput'
+            examples:
+              ExistingSyntheticDialogue:
+                value:
+                  conversationId: 3a673062-0868-42d9-9d7c-03f28501ace6
+                summary: Existing synthetic dialogue
+              CreateFromAPrivateOwner-boundGrant:
+                value:
+                  consentId: 3a673062-0868-42d9-9d7c-03f28501ace6
+                summary: Create from a private owner-bound grant
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayStartOutput'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+  /api/v1/ai-gateway/status/:
+    get:
+      operationId: ai_gateway_status
+      description: Private tenant diagnostics and operation metadata. The AI provider
+        is not connected.
+      parameters:
+      - in: header
+        name: X-Company-ID
+        schema:
+          type: string
+        description: Exact tenant UUID. Owners only, with confirmed recent 2FA.
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayStatusOutput'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayErrorOutput'
+          description: ''
   /api/v1/assistant/turns/:
     post:
       operationId: api_v1_assistant_turns_create
@@ -9302,6 +10748,205 @@ components:
           format: uri
       required:
       - file
+    GatewayAuditOutput:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        operation:
+          type: string
+        status:
+          $ref: '#/components/schemas/GatewayAuditOutputStatusEnum'
+        code:
+          type: string
+        at:
+          type: string
+          format: date-time
+        timelineId:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - at
+      - code
+      - id
+      - operation
+      - status
+      - timelineId
+    GatewayAuditOutputStatusEnum:
+      enum:
+      - succeeded
+      - replayed
+      - rejected
+      type: string
+      description: |-
+        * `succeeded` - succeeded
+        * `replayed` - replayed
+        * `rejected` - rejected
+    GatewayErrorOutput:
+      type: object
+      properties:
+        detail:
+          type: string
+        code:
+          type: string
+      required:
+      - code
+      - detail
+    GatewayInvokeInput:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        operation:
+          type: string
+          maxLength: 45
+          pattern: ^[a-z][a-z0-9_]{1,44}$
+        arguments:
+          type: object
+          additionalProperties: {}
+        idempotencyKey:
+          type: string
+          maxLength: 96
+          pattern: ^[A-Za-z0-9_-]{8,96}$
+      required:
+      - arguments
+      - operation
+      - sessionId
+    GatewayInvokeOutput:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        operation:
+          type: string
+        result:
+          type: object
+          additionalProperties: {}
+        replayed:
+          type: boolean
+        mode:
+          type: string
+          pattern: ^synthetic$
+      required:
+      - mode
+      - operation
+      - replayed
+      - result
+      - sessionId
+    GatewayStartInput:
+      type: object
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        consentId:
+          type: string
+          format: uuid
+    GatewayStartOutput:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        providerStatus:
+          $ref: '#/components/schemas/ProviderStatusEnum'
+        mode:
+          type: string
+          pattern: ^synthetic$
+      required:
+      - conversationId
+      - expiresAt
+      - mode
+      - providerStatus
+      - sessionId
+    GatewayStatusEventOutput:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        objectId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+        correlationId:
+          type: string
+          format: uuid
+        schemaVersion:
+          type: integer
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        processedAt:
+          type: string
+          format: date-time
+          nullable: true
+        state:
+          type: string
+        attempts:
+          type: integer
+          minimum: 0
+        code:
+          type: string
+      required:
+      - attempts
+      - code
+      - conversationId
+      - correlationId
+      - id
+      - kind
+      - objectId
+      - occurredAt
+      - processedAt
+      - schemaVersion
+      - state
+    GatewayStatusOutput:
+      type: object
+      properties:
+        providerStatus:
+          $ref: '#/components/schemas/ProviderStatusEnum'
+        syntheticEnabled:
+          type: boolean
+        assistantMode:
+          type: string
+          nullable: true
+        assistantConfigVersion:
+          type: string
+          nullable: true
+        knowledgeVersion:
+          type: string
+          nullable: true
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/GatewayAuditOutput'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/GatewayStatusEventOutput'
+      required:
+      - assistantConfigVersion
+      - assistantMode
+      - history
+      - knowledgeVersion
+      - providerStatus
+      - syntheticEnabled
     HistoryState:
       type: object
       properties:
@@ -11985,6 +13630,11 @@ components:
       - phone
       - phoneVerified
       - termsVersion
+    ProviderStatusEnum:
+      enum:
+      - not_connected
+      type: string
+      description: '* `not_connected` - not_connected'
     QuestionnaireUpload:
       type: object
       properties:

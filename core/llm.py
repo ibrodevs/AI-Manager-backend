@@ -244,6 +244,10 @@ def get_providers():
     for name in [settings.AI_PRIMARY_PROVIDER, settings.AI_FALLBACK_PROVIDER]:
         try:
             if name == "anthropic":
+                # This explicitly isolated environment must not instantiate a network
+                # provider even if an unrelated legacy key was mistakenly configured.
+                if getattr(settings, "GATEWAY6_SYNTHETIC_ENABLED", False):
+                    continue
                 chain.append(AnthropicProvider(settings.ANTHROPIC_API_KEY, settings.AI_MODEL, settings.AI_LLM_TIMEOUT_S))
             elif name == "offline_test" and settings.AI_OFFLINE_TEST_MODE:
                 chain.append(OfflineTestProvider())

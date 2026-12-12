@@ -153,9 +153,14 @@ def touch(thread, at):
 
 def log_action(conv, kind, *, actor=None, previous=None):
     previous = previous or (conv.state,conv.assignee_id)
-    return InboxAction.objects.create(company_id=conv.company_id, conversation=conv, actor=actor, kind=kind,
+    event = InboxAction.objects.create(company_id=conv.company_id, conversation=conv, actor=actor, kind=kind,
         previous_state=previous[0], next_state=conv.state,
         previous_assignee=str(previous[1] or ""), next_assignee=str(conv.assignee_id or ""))
+    if kind in ("close", "take", "transfer", "assign"):
+        from core.gateway6.events import domain_emit
+        domain_emit(conv.company_id, "conversation.ended" if kind=="close" else "conversation.handover",
+                    conv.pk, key=event.pk, conversation_id=conv.pk, occurred_at=event.created_at)
+    return event
 
 
 @transaction.atomic

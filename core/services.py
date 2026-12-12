@@ -77,7 +77,7 @@ def is_service(ctx):
 
 
 def audit(ctx, action, entity, before=None, after=None):
-    m.Audit.objects.create(
+    item = m.Audit.objects.create(
         company=ctx.company,
         actor_name=ctx.actor_name if is_service(ctx) else (ctx.user.get_full_name() or ctx.user.email),
         action=action,
@@ -86,6 +86,18 @@ def audit(ctx, action, entity, before=None, after=None):
         after=after,
         ip=ctx.META.get("REMOTE_ADDR"),
     )
+    if action.startswith("kb.") and action not in ("kb.publish", "kb.rollback"):
+        from core.gateway6.events import domain_emit
+        from uuid import UUID
+        try:
+            target = UUID(str(entity))
+        except ValueError:
+            target = ctx.company.pk
+        domain_emit(ctx.company.pk, "knowledge.updated", target, key=item.pk, occurred_at=item.created_at)
+    if action == "assistant.update":
+        from core.gateway6.events import domain_emit
+        domain_emit(ctx.company.pk, "assistant.config_updated", entity, key=item.pk, occurred_at=item.created_at)
+    return item
 
 
 def demand(ctx, action):
@@ -320,6 +332,9 @@ def publish(ctx, rollback=None):
         q.snapshot["faq"] = [x for x in state["faq"] if x["active"]]
         q.snapshot["knowledge"] = kb.knowledge_snapshot(ctx)
         q.snapshot["staffTransfer"] = kb.staff_snapshot(ctx,q.fields)
+        from .gateway6.ops_info import publication_facts
+
+        q.snapshot["gatewayFacts"] = publication_facts(ctx.company)
     q.snapshot["publication"] = {"author":ctx.user.get_full_name() or ctx.user.email,"restoredFrom":rollback}
     m.Questionnaire.objects.filter(company=ctx.company, status="published").update(
         status="archived"
@@ -334,6 +349,8 @@ def publish(ctx, rollback=None):
         completeness=q.completeness,
     )
     audit(ctx, "kb.rollback" if rollback else "kb.publish", q.version)
+    from core.gateway6.events import domain_emit
+    domain_emit(ctx.company.pk, "knowledge.published", q.pk, key=q.pk, occurred_at=q.published_at)
     return q.version
 
 

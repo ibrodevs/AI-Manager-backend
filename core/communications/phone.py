@@ -264,6 +264,9 @@ def receive_event(payload, *, source, tenant=None):
     else:
         call.lease_expires_at = timezone.now() + timedelta(minutes=3)
         call.save()
+    if event_type == "transferred":
+        from core.gateway6.events import call_lifecycle
+        call_lifecycle(call, transferred=True, occurred_at=instant, transfer_key=event.pk)
     from .delivery import enqueue
     enqueue(company.pk, "phone.event", f"phone-event:{event.pk}", {"eventId": str(event.pk)})
     return {"id": str(call.pk), "duplicate": False, "state": call.state}
@@ -285,6 +288,8 @@ def recover_human_timeouts(company_id=None):
             from .notifications import publish_notification
             for leg in rows:
                 callback_for(company,leg.call)
+                from core.gateway6.events import call_lifecycle
+                call_lifecycle(leg.call, finished=True, missed=leg.call.connected_at is None, occurred_at=leg.call.ended_at)
                 if leg.call.connected_at is None:
                     publish_notification(company.pk,"call.missed",f"call:{leg.call_id}:missed",entity_id=leg.call_id)
                 leg.route_state="finished"

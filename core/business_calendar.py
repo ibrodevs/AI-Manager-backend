@@ -243,7 +243,13 @@ def booking_snapshot(booking):
 
 
 def trace(ctx, action, booking, before=None):
-    s.audit(ctx, f"calendar.{action}", booking.pk, before, booking_snapshot(booking))
+    audit = s.audit(ctx, f"calendar.{action}", booking.pk, before, booking_snapshot(booking))
+    event = {"created":"booking.created", "cancelled":"booking.cancelled", "moved":"booking.rescheduled"}.get(action)
+    if event:
+        from core.gateway6.events import domain_emit
+        domain_emit(ctx.company.pk, event, booking.pk, key=audit.pk, occurred_at=audit.created_at)
+        if action in ("cancelled","moved") and before and before.get("status") not in NOT_OCCUPYING:
+            domain_emit(ctx.company.pk, "slot.released", booking.pk, key=audit.pk, occurred_at=audit.created_at)
     # Internal operator notice; does not claim customer transport delivery.
     m.Notification.objects.create(
         company=ctx.company, user=ctx.user, kind="calendar",
@@ -471,41 +477,45 @@ class CalendarOptions(APIView):
         })
 
 
+def slots_for(ctx, data):
+    day = data["date"]
+    z = zone_for(ctx)
+    if day < timezone.localdate(timezone=z) or day > timezone.localdate(timezone=z) + timedelta(days=366):
+        raise ValidationError({"date": "Доступен период от сегодня до года."})
+    resource = resource_for(ctx, data["resourceId"])
+    service = s.obj(ctx, m.Service, data["serviceId"])
+    if ctx.member.role == "staff" and ctx.member.service_ids and str(service.pk) not in ctx.member.service_ids:
+        raise PermissionDenied("Услуга не назначена сотруднику.")
+    permitted_service(ctx, resource, service)
+    windows = get_window_context(ctx, resource, day)
+    if not windows:
+        return {"timezone": str(z), "configured": False, "slots": []}
+    first = datetime.combine(day, time.min, z).astimezone(UTC)
+    limit = datetime.combine(day + timedelta(days=1), time.min, z).astimezone(UTC)
+    p = policy(ctx)
+    before, after = timedelta(minutes=p.buffer_before_min), timedelta(minutes=p.buffer_after_min)
+    conflicts = list(busy_rows(ctx, resource, first - before - after, limit + before + after)
+                     .values_list("starts_at", "ends_at"))
+    now = timezone.now()
+    slots = []
+    step, length = timedelta(minutes=STEP), timedelta(minutes=service.duration_min)
+    current = first
+    while current < limit:
+        end = current + length
+        if current > now and fits_windows(z, windows, current - before, end + after):
+            busy = any(x < end + before + after and y > current - before - after for x, y in conflicts)
+            slots.append({"startsAt": current.isoformat(), "endsAt": end.isoformat(), "available": not busy,
+                          "reason": "occupied" if busy else ""})
+        current += step
+    return {"timezone": str(z), "configured": True, "slots": slots}
+
+
 class CalendarSlots(APIView):
     @extend_schema(parameters=[SlotInput], responses=SlotsResult)
     def get(self, request):
         ctx = activate(request)
         data = checked(SlotInput, request.query_params.dict())
-        day = data["date"]
-        z = zone_for(ctx)
-        if day < timezone.localdate(timezone=z) or day > timezone.localdate(timezone=z) + timedelta(days=366):
-            raise ValidationError({"date": "Доступен период от сегодня до года."})
-        resource = resource_for(ctx, data["resourceId"])
-        service = s.obj(ctx, m.Service, data["serviceId"])
-        if ctx.member.role == "staff" and ctx.member.service_ids and str(service.pk) not in ctx.member.service_ids:
-            raise PermissionDenied("Услуга не назначена сотруднику.")
-        permitted_service(ctx, resource, service)
-        windows = get_window_context(ctx, resource, day)
-        if not windows:
-            return Response({"timezone": str(z), "configured": False, "slots": []})
-        first = datetime.combine(day, time.min, z).astimezone(UTC)
-        limit = datetime.combine(day + timedelta(days=1), time.min, z).astimezone(UTC)
-        p = policy(ctx)
-        before, after = timedelta(minutes=p.buffer_before_min), timedelta(minutes=p.buffer_after_min)
-        conflicts = list(busy_rows(ctx, resource, first - before - after, limit + before + after)
-                         .values_list("starts_at", "ends_at"))
-        now = timezone.now()
-        slots = []
-        step, length = timedelta(minutes=STEP), timedelta(minutes=service.duration_min)
-        current = first
-        while current < limit:
-            end = current + length
-            if current > now and fits_windows(z, windows, current - before, end + after):
-                busy = any(x < end + before + after and y > current - before - after for x, y in conflicts)
-                slots.append({"startsAt": current.isoformat(), "endsAt": end.isoformat(), "available": not busy,
-                              "reason": "occupied" if busy else ""})
-            current += step
-        return Response({"timezone": str(z), "configured": True, "slots": slots})
+        return Response(slots_for(ctx, data))
 
 
 class CalendarResources(APIView):

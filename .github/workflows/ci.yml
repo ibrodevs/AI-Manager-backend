@@ -23,6 +23,8 @@ jobs:
       STAGE3_SYNTHETIC_ONLY: '1'
       STAGE4_SYNTHETIC_ONLY: '1'
       STAGE5_SYNTHETIC_ONLY: '1'
+      STAGE6_SYNTHETIC_ONLY: '1'
+      GATEWAY6_SYNTHETIC_ENABLED: '1'
       MARKETING_REQUESTS_ENABLED: '1'
       MARKETING_NOTICE_VERSION: 'isolated-synthetic-v1'
       STAGE4_WIDGET_ORIGIN: http://127.0.0.1:4311
@@ -58,6 +60,7 @@ jobs:
           python manage.py seed_business_fixture
           python manage.py seed_communications_fixture
           python manage.py seed_platform_fixture
+          python manage.py seed_gateway_fixture --manifest /tmp/s6-ci-private.json
           python scripts/ci-runtime-db.py
           DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business python manage.py check_runtime_db
       - name: Confirm a single slot across 50 ordinary concurrent bookings
@@ -72,6 +75,14 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for n in $(seq 1 40); do if curl -fsS http://127.0.0.1:8088/ready/ >/dev/null; then break; fi; sleep 1; done
           python scripts/check-calendar-concurrency.py
+      - name: Complete the deterministic gateway through normal authenticated HTTP
+        run: |
+          set -euo pipefail
+          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business REQUIRE_RESTRICTED_RUNTIME_DB=1 gunicorn config.wsgi:application --bind 127.0.0.1:8087 --workers 2 --threads 4 --error-logfile /tmp/gateway6-api.log &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in $(seq 1 50); do if curl -fsS http://127.0.0.1:8087/ready/ >/dev/null; then break; fi; sleep 1; done
+          python scripts/verify-gateway6.py --api http://127.0.0.1:8087/api/v1 --manifest /tmp/s6-ci-private.json --case local
       - name: Prove unattended clinic expiry with a real, restricted background worker
         env:
           STAGE4_SYNTHETIC_ONLY: '1'

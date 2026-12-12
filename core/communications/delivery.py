@@ -75,6 +75,16 @@ def transition(job, outcome, *, available_at=None, lease_until=None):
         job.available_at = available_at
     job.save(update_fields=["status","result_code","provider_ref","lease_until","available_at","attempts","updated_at"])
     DeliveryTransition.objects.create(company_id=job.company_id,job=job,status=job.status,detail=result_code,attempt=job.attempts)
+    if job.status in ("unknown", "dead") and job.kind == "inbox.provider_reply":
+        from core.gateway6.events import domain_emit
+        domain_emit(job.company_id, "integration.failed", job.pk, key=job.pk)
+    if job.status in ("accepted", "delivered") and job.kind in ("inbox.widget_reply", "inbox.provider_reply"):
+        from core.models import Message
+        from core.gateway6.events import domain_emit
+        msg = Message.objects.filter(company_id=job.company_id, pk=job.payload.get("message_id"),
+                                     direction="out", author="operator").only("id","conversation_id").first()
+        if msg:
+            domain_emit(job.company_id, "message.sent", msg.pk, key=msg.pk, conversation_id=msg.conversation_id)
 
 
 def enqueue(company_id, kind, idempotency_key, payload, *, not_before=None):
@@ -89,8 +99,14 @@ def enqueue(company_id, kind, idempotency_key, payload, *, not_before=None):
         raise ValueError("Use an object of at most 8 KiB; store domain records separately")
     row, created = DeliveryJob.objects.get_or_create(company_id=company_id,idempotency_key=idempotency_key,
         defaults={"kind":kind,"payload":payload,"available_at":not_before or timezone.now()})
-    if not created and (row.kind != kind or row.payload != payload):
-        raise ValueError("Delivery key already identifies a different tenant event")
+    if not created:
+        # Correlation is tracing metadata, not recipient/content identity.
+        # Keep the first durable chain if the same fanout is referenced again.
+        tracing = {"chain","conversation"} if kind=="notification.fanout" else set()
+        existing = {k:v for k,v in row.payload.items() if k not in tracing}
+        requested = {k:v for k,v in payload.items() if k not in tracing}
+        if row.kind != kind or existing != requested:
+            raise ValueError("Delivery key already identifies a different tenant event")
     if created:
         DeliveryTransition.objects.create(company_id=company_id,job=row,status="queued")
     return row
@@ -116,9 +132,10 @@ def attempt(job, fn, *, transactional=True):
 
 def load_handlers():
     from . import inbox_dispatch, notifications, phone_delivery  # noqa: F401
+    from core.gateway6 import events  # noqa: F401
 
 
-def process_next(company_id):
+def process_next(company_id, *, include_gateway_events=False, prefer_gateway_events=False):
     """One due job, oldest due first. Local writes/ack use one transaction."""
     load_handlers()
     now = timezone.now()
@@ -132,8 +149,14 @@ def process_next(company_id):
             transition(expired,Outcome.unknown("lease_expired_provider_state_unknown"))
         if DeliveryJob.objects.filter(company=company,status="processing").exists():
             return False
-        job = (DeliveryJob.objects.select_for_update().filter(company=company,status__in=("queued","retrying"),
-               available_at__lte=now).order_by("available_at","created_at","id").first())
+        due = DeliveryJob.objects.select_for_update().filter(company=company,status__in=("queued","retrying"),
+               available_at__lte=now).order_by("available_at","created_at","id")
+        if prefer_gateway_events and include_gateway_events:
+            job = due.filter(kind="gateway6.event").first() or due.exclude(kind="gateway6.event").first()
+        else:
+            job = due.exclude(kind="gateway6.event").first()
+            if not job and include_gateway_events:
+                job = due.filter(kind="gateway6.event").first()
         if not job:
             return False
         fn, external = HANDLERS.get(job.kind,(None,False))
