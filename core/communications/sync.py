@@ -53,6 +53,10 @@ def record(model, **filters):
     return row
 
 def connection_for(c,key,lock=False):
+    if lock and c.method!="DELETE":
+        from ..platform5.plans_guard import ensure_api, ensure_capability
+        ensure_capability(c.company.pk,"integrations",key)
+        ensure_api(c.company.pk,lock=False)
     provider(key); q=SyncConnection.objects.filter(company=c.company,provider=key)
     conn=(q.select_for_update() if lock else q).first()
     if not conn:raise NotFound("Сначала подготовьте подключение.")
@@ -106,6 +110,9 @@ class ConnectionView(APIView):
     @transaction.atomic
     def put(self,request,key):
         c=ctx(request);provider(key);target=prepare(Setup,c.data)['target']
+        from ..platform5.plans_guard import ensure_api, ensure_capability
+        ensure_capability(c.company.pk,"integrations",key)
+        ensure_api(c.company.pk,lock=False)
         # Serialize creation to handle the first connection, too.
         m.Company.objects.select_for_update().get(pk=c.company.pk)
         con,new=SyncConnection.objects.get_or_create(company=c.company,provider=key,defaults={'target':target})
@@ -207,10 +214,19 @@ def execute_approved_attempt(company_id, attempt_id, *, authorized_company_id=No
         return "awaiting_external"
     with transaction.atomic():
         set_tenant(company_id)
+        from ..platform5.plans_guard import PlanDenied, ensure_api, ensure_capability
+        try:
+            ensure_api(company_id)
+        except PlanDenied:
+            return "plan_access_unavailable"
         row=SyncAttempt.objects.select_for_update(of=('self',)).select_related('connection','mapping').filter(company_id=company_id,pk=attempt_id).first()
         if not row:return 'not_found'
         if row.status!='awaiting_external':return row.status
         con,mp=row.connection,row.mapping
+        try:
+            ensure_capability(company_id,"integrations",con.provider,lock=False)
+        except PlanDenied:
+            return "plan_integration_unavailable"
         if not mp or con.company_id!=row.company_id or mp.company_id!=row.company_id or con.status=='disconnected':return 'cancelled'
         if authorization.provider!=con.provider or authorization.target!=con.target or (write and not authorization.write_approved):return 'awaiting_external'
         obj=data_source(con.company,mp.entity,mp.local_id)

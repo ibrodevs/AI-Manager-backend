@@ -332,6 +332,9 @@ class Download(APIView):
         call=by_id(ctx,pk)
         record=get_object_or_404(m.CallRecording.objects.filter(Q(retention_until__isnull=True)|Q(retention_until__gt=timezone.now())),
                                  company=ctx.company,call=call,pk=recording,status="ready")
+        from ..platform5.plans_guard import recording_available
+        if not recording_available(ctx.company.pk,record.created_at):
+            raise NotFound()
         media=get_object_or_404(PhoneMedia,company=ctx.company,recording=record)
         download=request.query_params.get("download")=="1"
         s.audit(ctx,"phone.recording.download" if download else "phone.recording.play",record.pk)

@@ -26,7 +26,7 @@ from . import services as s
 def context(request):
     wanted = request.headers.get("X-Company-ID")
     memberships = m.Membership.objects.filter(
-        user=request.user, disabled_at=None
+        user=request.user, disabled_at=None, removed_at=None
     ).order_by("created_at")
     if wanted:
         try:
@@ -35,10 +35,13 @@ def context(request):
             raise NotFound()
     for member in memberships:
         set_tenant(member.company_id)
-        company = m.Company.objects.filter(pk=member.company_id, archived_at__isnull=True).exclude(status="closed").first()
+        company = m.Company.objects.filter(pk=member.company_id, archived_at__isnull=True).exclude(status__in=("closed", "suspended")).first()
         if company:
             request.member = member
             request.company = company
+            if request.method not in ("GET","HEAD","OPTIONS"):
+                from .platform5.plans_guard import check_request_entitlement
+                check_request_entitlement(company.pk,request)
             return request
     raise NotFound("Компания не найдена.")
 
@@ -170,7 +173,7 @@ def analytics(c, days):
         transfers=dict(
             total=len(transfers),
             share=len(transfers) / len(calls) if calls else 0,
-            answered=0,
+            answered=None,  # Historical data do not record confirmed human pickup on transfer.
             reasons={},
         ),
     )
@@ -286,16 +289,34 @@ def read(c, name, id=None, days=30):
         return s.assistant(c)
     if name in ("getCurrentPlan", "getOperationalPlan"):
         s.demand(c, "billing" if name == "getCurrentPlan" else "edit_ops")
+        from .platform5.plans_guard import current, is_active
+        assignment = current(c.company.pk)
+        if assignment:
+            limits=assignment.version.limits
+            modes=limits.get("assistantModes",[]) if is_active(assignment) else []
+            if name=="getOperationalPlan":
+                return {"modes":modes}
+            return {"key":assignment.version.plan.code,"name":assignment.version.label,
+                    "priceMinor":None,"currency":assignment.version.currency or c.company.currency,
+                    "minutes":limits.get("minutes") or 0,"aiDialogs":limits.get("dialogs") or 0,
+                    "lines":limits.get("lines") or 0,"modes":modes}
         sub = m.Subscription.objects.filter(company=c.company).order_by("-period_start").first()
         plan = sub.plan if sub and sub.plan else s.DEFAULT_PLAN
         if name == "getOperationalPlan":
-            # Operational entitlement is not access to the price, billing
-            # period, current spend, or exact usage of this company.
             modes = plan.get("modes", []) if isinstance(plan, dict) else []
             return {"modes": [mode for mode in modes if isinstance(mode, str)] if isinstance(modes, list) else []}
         return plan
     if name == "getUsage":
         s.demand(c, "billing")
+        from .platform5.plans_guard import current, quotas
+        assignment=current(c.company.pk)
+        if assignment:
+            usage=quotas(c.company.pk,assignment)
+            return {"minutesUsed":usage["minutes"]["used"],"minutesTotal":usage["minutes"]["limit"] or 0,
+                    "dialogsUsed":usage["dialogs"]["used"],"dialogsTotal":usage["dialogs"]["limit"] or 0,
+                    "linesBusy":usage["lines"]["used"],"linesTotal":usage["lines"]["limit"] or 0,
+                    "periodStart":assignment.starts_at,"periodEnd":assignment.ends_at,
+                    "overagePolicy":"stop_ai","forecast":None}
         return s.usage(c)
     if name == "getPlans":
         # Prices are assigned by platform staff; do not invent commercial terms.
@@ -799,6 +820,9 @@ def command(c, name, a):
         from django.core.cache import cache
 
         c.company = m.Company.objects.select_for_update().get(pk=c.company.pk)
+        if mode != "off":
+            from .platform5.plans_guard import ensure_capability
+            ensure_capability(c.company.pk,"assistantModes",mode,lock=False)
         if mode in ["on", "leads_only"]:
             reasons, _, subscription = admission_reasons(c.company)
             reasons = [reason for reason in reasons if reason != "ai_off"]
@@ -828,6 +852,9 @@ def command(c, name, a):
     if name == "updateAssistant":
         s.demand(c, "publish")
         data = a[0]
+        if data.get("mode") and data["mode"]!="off":
+            from .platform5.plans_guard import ensure_capability
+            ensure_capability(c.company.pk,"assistantModes",data["mode"])
         allowed = set(s.DEFAULT_ASSISTANT)
         if set(data) - allowed:
             raise ValidationError("Неизвестная настройка.")
@@ -878,6 +905,8 @@ def command(c, name, a):
         return public_number(c, updated)
     if name == "createNumber":
         demand_number_manager(c)
+        from .platform5.plans_guard import ensure_limit
+        ensure_limit(c.company.pk,"numbers")
         number = s.save(c, m.PhoneNumber, number_payload(a[0], True),
                         readonly=["lines", "kind", "trunk_id", "forwarding_destination", "forwarding_operator", "forwarding_template"])
         s.audit(c, "number.create", number.pk)
@@ -1335,7 +1364,7 @@ class ProviderEventView(APIView):
         set_tenant(data["companyId"])
         company = (m.Company.objects.select_for_update()
                    .filter(pk=data.get("companyId"), archived_at__isnull=True)
-                   .exclude(status="closed").first())
+                   .exclude(status__in=("closed", "suspended")).first())
         if not company:
             raise NotFound()
         set_tenant(company.pk)

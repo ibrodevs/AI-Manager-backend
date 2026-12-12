@@ -23,6 +23,11 @@ def observe_limits(company, now):
         return
     if len(_limit_checks) > 4096:
         _limit_checks.clear()
+    from ..platform5.plans_guard import current, emit_quota_warnings
+    if current(company.pk):
+        emit_quota_warnings(company.pk)
+        _limit_checks[company.pk] = now
+        return
     sub = Subscription.objects.filter(company=company,period_start__lte=now,period_end__gt=now).order_by("-period_start").first()
     if sub and sub.minutes_total + sub.dialogs_total:
         values = usage(SimpleNamespace(company=company))

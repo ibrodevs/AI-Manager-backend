@@ -87,6 +87,17 @@ def route_plan(company, number, policy, source, direction, caller, external_id):
     existing = m.Call.objects.filter(company=company, external_id=external_id).exists()
     if existing:
         raise ReusedPhoneEvent()
+    from ..platform5.plans_guard import QuotaExceeded, ensure_capability, ensure_limit
+    entitlement=ensure_capability(company.pk,"features","phone",lock=False)
+    if entitlement:
+        ensure_capability(company.pk,"channels","phone",lock=False)
+        ensure_limit(company.pk,"minutes",lock=False,access=entitlement)
+    full=False
+    if entitlement:
+        try:
+            ensure_limit(company.pk,"lines",lock=False,access=entitlement)
+        except QuotaExceeded:
+            full=True
     operator = (m.Membership.objects.filter(company=company, user_id=policy.operator_id,
                 disabled_at=None, removed_at=None).first() if policy.operator_id else None)
     if operator and number.branch_id and operator.branch_ids and str(number.branch_id) not in operator.branch_ids:
@@ -101,7 +112,7 @@ def route_plan(company, number, policy, source, direction, caller, external_id):
     wait = PhoneLeg.objects.filter(company=company, pool=policy.pool, call__number=number, route_state="queued").count()
     if route == "callback":
         initial = "callback"
-    elif on_line >= number.lines or active.count() >= pool_limit:
+    elif full or on_line >= number.lines or active.count() >= pool_limit:
         initial = "queued" if wait < policy.max_queue else "callback"
         if initial == "callback":
             route = "callback"
@@ -228,17 +239,31 @@ def receive_event(payload, *, source, tenant=None):
         leg.save(update_fields=["route_state"])
         if event_type in ("missed", "failed", "callback"):
             callback_for(company, call)
+        # Persist actual elapsed duration before testing admission of the
+        # next queued line; otherwise this call's minutes would be missed.
+        call.save()
         queued = PhoneLeg.objects.filter(company=company, pool=leg.pool, call__number=number, route_state="queued",
                                         call__state__in=OPEN).order_by("created_at", "pk").first()
         if queued:
             currently_assigned = PhoneLeg.objects.filter(company=company, pool=leg.pool, call__number=number,
                 route_state="assigned", call__state__in=OPEN).exclude(call=call).count()
-            if currently_assigned < number.lines:
+            from ..platform5.plans_guard import PlanDenied, QuotaExceeded, ensure_capability, ensure_limit
+            allows_next=True
+            try:
+                entitlement=ensure_capability(company.pk,"features","phone",lock=False)
+                if entitlement:
+                    # The specific finishing call is already marked finished in
+                    # the leg table, so it is not counted as an occupied line.
+                    ensure_limit(company.pk,"minutes",lock=False,access=entitlement)
+                    ensure_limit(company.pk,"lines",lock=False,access=entitlement)
+            except (PlanDenied,QuotaExceeded):
+                allows_next=False
+            if allows_next and currently_assigned < number.lines:
                 queued.route_state = "assigned"
                 queued.save(update_fields=["route_state"])
     else:
         call.lease_expires_at = timezone.now() + timedelta(minutes=3)
-    call.save()
+        call.save()
     from .delivery import enqueue
     enqueue(company.pk, "phone.event", f"phone-event:{event.pk}", {"eventId": str(event.pk)})
     return {"id": str(call.pk), "duplicate": False, "state": call.state}

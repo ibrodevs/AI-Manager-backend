@@ -110,7 +110,7 @@ def audit_login(user):
     i.set_account_context(user)
     for member in Membership.objects.filter(user=user, disabled_at=None).order_by("created_at"):
         set_tenant(member.company_id)
-        if Company.objects.filter(pk=member.company_id, archived_at__isnull=True).exclude(status="closed").exists():
+        if Company.objects.filter(pk=member.company_id, archived_at__isnull=True).exclude(status__in=("closed", "suspended")).exists():
             Audit.objects.create(company_id=member.company_id, actor_name=str(user.pk),
                                  action="auth.login", entity="session")
             break

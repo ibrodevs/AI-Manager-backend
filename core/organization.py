@@ -414,6 +414,8 @@ def invite_origin():
 
 
 def new_invitation(ctx, email, role, branch_ids=(), delivery="manual"):
+    from .platform5.plans_guard import ensure_limit
+    ensure_limit(ctx.company.pk,"users")
     email = email.lower()
     ids = values(m.Branch, ctx, branch_ids, archived_at__isnull=True)
     if m.Membership.objects.filter(company=ctx.company, user__email__iexact=email, disabled_at__isnull=True).exists():
@@ -476,6 +478,9 @@ def change_member(ctx, member, payload):
     for key, val in data.items():
         setattr(member, key, val)
     if state is True:
+        if member.disabled_at:
+            from .platform5.plans_guard import ensure_limit
+            ensure_limit(ctx.company.pk,"users")
         member.disabled_at = None
     member.save()
     if state is False:
@@ -629,6 +634,8 @@ class BranchesView(APIView):
     def post(self, request):
         ctx = owner_context(request, lock=True)
         data = prepare(BranchInput, request.data)
+        from .platform5.plans_guard import ensure_limit
+        ensure_limit(ctx.company.pk,"branches")
         branch = m.Branch.objects.create(company=ctx.company, **{k: v for k, v in data.items() if not k.endswith("Ids")})
         branch_links(ctx, branch, data)
         s.audit(ctx, "branch.create", branch.pk)
@@ -677,6 +684,8 @@ class BranchRestoreView(APIView):
         ctx = owner_context(request, lock=True)
         obj = object_in(m.Branch, ctx, pk)
         if obj.archived_at:
+            from .platform5.plans_guard import ensure_limit
+            ensure_limit(ctx.company.pk,"branches")
             obj.archived_at = None
             obj.save(update_fields=["archived_at"])
             s.audit(ctx, "branch.restore", obj.pk)
@@ -773,7 +782,7 @@ class AcceptInvitationView(APIView):
         except ValueError as exc:
             raise NotFound() from exc
         set_tenant(company_id)
-        company = m.Company.objects.select_for_update().filter(pk=company_id, archived_at__isnull=True).exclude(status="closed").first()
+        company = m.Company.objects.select_for_update().filter(pk=company_id, archived_at__isnull=True).exclude(status__in=("closed", "suspended")).first()
         if company is None:
             raise NotFound()
         inv = m.Invitation.objects.select_for_update().filter(
@@ -782,6 +791,8 @@ class AcceptInvitationView(APIView):
         ).first()
         if inv is None:
             raise NotFound("Нет действующего приглашения для этого email.")
+        from .platform5.plans_guard import ensure_limit
+        ensure_limit(company_id,"users")
         member, created = m.Membership.objects.get_or_create(
             company_id=company_id, user=request.user, defaults={"role": inv.role}
         )

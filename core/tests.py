@@ -1093,12 +1093,17 @@ class StabilizationRegressionTests(TestCase):
         client.force_login(admin)
         self.assertEqual(client.get("/admin/").status_code, 302)
         client.logout()
-        payload = {"username": admin.username, "password": "Strong-pass-9238", "otp": pyotp.TOTP(secret).now()}
-        response = client.post("/admin/login/?next=/admin/", payload)
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(client.get("/admin/").status_code, 200)
-        client.logout()
-        self.assertEqual(client.post("/admin/login/?next=/admin/", payload).status_code, 200)
+        # Use a single synthetic verification instant. Password hashing on a loaded runner
+        # must not accidentally move an ordinary valid credential into another TOTP interval.
+        from unittest.mock import patch
+        instant = timezone.now().replace(second=10, microsecond=0)
+        payload = {"username": admin.username, "password": "Strong-pass-9238", "otp": pyotp.TOTP(secret).at(instant)}
+        with patch("core.identity.timezone.now", return_value=instant):
+            response = client.post("/admin/login/?next=/admin/", payload)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(client.get("/admin/").status_code, 200)
+            client.logout()
+            self.assertEqual(client.post("/admin/login/?next=/admin/", payload).status_code, 200)
         self.assertFalse(client.session.get("admin_mfa", False))
         client.force_login(self.staff)
         self.assertEqual(client.get("/admin/").status_code, 302)

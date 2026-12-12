@@ -198,7 +198,7 @@ def route_call(data):
         locked = m.Company.objects.select_for_update().filter(pk=number.company_id).first()
         if not locked:
             return {"allowed": False, "reason": "unknown_route"}
-        if locked.status == "closed" or locked.archived_at:
+        if locked.status in ("closed", "suspended") or locked.archived_at:
             return {"allowed": False, "reason": "company_inactive"}
         admission = cached_admission(locked)
         existing = m.Call.objects.filter(company=locked, external_id=external_id).first()
@@ -213,6 +213,17 @@ def route_call(data):
             return _route_answer(locked, existing, token, admission)
 
         reasons = list(admission["reasons"])
+        from .platform5.plans_guard import PlanDenied, QuotaExceeded, ensure_capability, ensure_limit
+        try:
+            entitlement=ensure_capability(locked.pk,"features","phone",lock=False)
+            if entitlement:
+                ensure_capability(locked.pk,"channels","phone",lock=False)
+                ensure_limit(locked.pk,"lines",lock=False,access=entitlement)
+                ensure_limit(locked.pk,"minutes",lock=False,access=entitlement)
+        except PlanDenied:
+            reasons.insert(0,"plan_phone_disabled")
+        except QuotaExceeded:
+            reasons.insert(0,"plan_phone_limit")
         if not reasons:
             subscription_lines = admission["linesTotal"] or 0
             if _open_calls(locked, number) >= max(number.lines, 1):
@@ -282,7 +293,7 @@ def run_call_turn(call_id, token, data):
     call = authorize_session(call_id, token)
     with transaction.atomic():
         set_tenant(call.company_id)
-        company = m.Company.objects.filter(pk=call.company_id, archived_at__isnull=True).exclude(status="closed").first()
+        company = m.Company.objects.filter(pk=call.company_id, archived_at__isnull=True).exclude(status__in=("closed", "suspended")).first()
         if company is None:
             raise PermissionDenied("Компания недоступна.")
         conv = call.conversation

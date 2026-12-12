@@ -1,12 +1,18 @@
 """Require an explicit support scope before showing tenant records in the internal console."""
+import re
 from urllib.parse import parse_qs
 from uuid import UUID
 from django.contrib import admin
 from . import models as m
 from .identity import admin_session_is_current
+from .middleware import set_tenant
+
+def _selection(request, name):
+    return request.GET.get(name) or parse_qs(request.GET.get("_changelist_filters", "")).get(name, [""])[0]
+
 
 def requested_company(request):
-    value = request.GET.get("tenant") or parse_qs(request.GET.get("_changelist_filters", "")).get("tenant", [""])[0]
+    value = _selection(request, "tenant")
     try: return UUID(value)
     except (ValueError, TypeError, AttributeError): return None
 
@@ -23,23 +29,35 @@ class TenantScopeFilter(admin.SimpleListFilter):
         return queryset  # Scope is also required on object/detail/history views.
 
 
+class ProcedureFilter(TenantScopeFilter):
+    title = "Номер обращения"
+    parameter_name = "procedure"
+
+
 class AuditedTenantAdmin(admin.ModelAdmin):
-    list_filter = (TenantScopeFilter,)
+    list_filter = (TenantScopeFilter, ProcedureFilter)
     change_list_template = "admin/scoped_change_list.html"
     actions = None
 
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         tenant = requested_company(request)
+        procedure = _selection(request, "procedure")
+        if not re.fullmatch(r"(?:SUP|OPS|SEC|INC)-[0-9]{4,12}", procedure):
+            return qs.none()
         if not tenant or not admin_session_is_current(request):
             return qs.none()
+        # Bind only the selected tenant for the rest of this admin transaction.
+        set_tenant(tenant)
         # The granted operator may inspect only the selected company's rows.
         if not m.Company.objects.filter(pk=tenant).exists():
             return qs.none()
         if not getattr(request, "_platform_scope_logged", False):
             m.Audit.objects.create(company_id=tenant, actor_name=f"platform:{request.user.pk}",
-                action="platform.scope.read", entity=self.model._meta.label_lower,
-                ip=request.META.get("REMOTE_ADDR"))
+                action="platform.scope.read", entity=self.model._meta.label_lower, detail=procedure)
+            from .platform5.access import audit_internal
+            audit_internal(request.user, "legacy.admin.scope.read", target_type="company",
+                           target_id=tenant, reason=procedure, metadata={"model": self.model._meta.label_lower})
             request._platform_scope_logged = True
         lookup = {"pk": tenant} if self.model is m.Company else {"company_id": tenant}
         return qs.filter(**lookup)

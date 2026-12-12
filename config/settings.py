@@ -119,7 +119,7 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "ALL-менеджер API",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
-    "ENUM_NAME_OVERRIDES": {"BusinessAssistantLanguageEnum": "core.business_onboarding.LANGUAGES", "NotificationChannelEnum": "core.communications.notifications.CHANNELS", "NotificationEventEnum": "core.communications.notifications.EVENTS", "PhoneLifecycleEventEnum": "core.communications.phone.OUTCOME"},
+    "ENUM_NAME_OVERRIDES": {"InternalDepartmentEnum": "core.platform_access.DEPARTMENTS", "NotificationAudienceRoleEnum": "core.communications.notifications.ROLES", "BusinessAssistantLanguageEnum": "core.business_onboarding.LANGUAGES", "NotificationChannelEnum": "core.communications.notifications.CHANNELS", "NotificationEventEnum": "core.communications.notifications.EVENTS", "PhoneLifecycleEventEnum": "core.communications.phone.OUTCOME"},
     "POSTPROCESSING_HOOKS": [
         "drf_spectacular.hooks.postprocess_schema_enums",
         "core.schema.document_error_envelope",
