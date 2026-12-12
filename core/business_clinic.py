@@ -210,6 +210,8 @@ def advance_locked(company, now, *, adapter=EVENTS):
         end_wait(row, "expired", now, target)
         if target:
             set_ticket(target, "open" if target.ticket.starts_at > now else "withdrawn")
+            if target.state == "open":
+                event(company, "ticket.opened", now, ticket=target)
     for row in ClinicWait.objects.filter(company=company, wait__status="waiting").filter(Q(ends_at__lte=now) | Q(contact__isnull=True)).select_related("wait"):
         end_wait(row, "expired", now)
     invalid_resources = Q(doctor__active=False) | Q(doctor__room__branch__archived_at__isnull=False)
@@ -488,33 +490,38 @@ class TicketAction(APIView):
         return Response(ticket_json(ClinicTicket.objects.select_related(*TICKETS).get(company=c.company, pk=pk)))
 
 
+def join_wait_locked(c, v, now):
+    """Caller holds the company scheduling lock, validates input and checks edit_ops."""
+    doctor = scoped(ClinicDoctor, c.company, v.get("doctorId"), active=True)
+    spec = scoped(ClinicSpecialty, c.company, v.get("specialtyId"))
+    district = scoped(ClinicDistrict, c.company, v.get("districtId"), branch__archived_at__isnull=True)
+    if doctor and district and doctor.district_id != district.pk:
+        raise ValidationError("Врач не относится к выбранному участку.")
+    contact = scoped(m.Contact, c.company, v["contactId"])
+    if not contact.phone:
+        raise ValidationError("Добавьте номер для связи в карточке контакта.")
+    if ClinicWait.objects.filter(company=c.company, contact=contact, wait__status__in=("waiting", "offered")).exists():
+        raise ValidationError("У пациента уже есть активная запись в листе.")
+    # Legacy columns are intentionally not an additional source of patient identifiers.
+    suffix = hashlib.sha256(str(contact.pk).encode()).hexdigest()[:20]
+    row = m.Waitlist.objects.create(company=c.company, scope="clinic:" + str((doctor or spec).pk), contact_name="",
+                                    contact_phone=suffix, position=0)
+    wait = ClinicWait.objects.create(company=c.company, wait=row, doctor=doctor, specialty=spec, contact=contact,
+                contact_key=contact.pk, district=district, consent_at=now, created_at=now, starts_at=v["startsAt"], ends_at=v["endsAt"],
+                priority=v["priority"], contact_preference=v["contactPreference"], attachment_checked=v["attachmentChecked"])
+    event(c.company, "waitlist.join", now, wait=wait)
+    s.audit(c, "clinic.waitlist_join", wait.pk, after={"consentRecorded": True})
+    advance_locked(c.company, now)
+    return ClinicWait.objects.select_related(*WAITS).get(company=c.company, pk=wait.pk)
+
+
 class JoinWait(APIView):
     @extend_schema(operation_id="clinic_wait_join", request=WaitingForm, responses={201: O})
     @transaction.atomic
     def post(self, request):
         c, now = gate(request), timezone.now()
         v = payload(WaitingForm, request)
-        doctor = scoped(ClinicDoctor, c.company, v.get("doctorId"), active=True)
-        spec = scoped(ClinicSpecialty, c.company, v.get("specialtyId"))
-        district = scoped(ClinicDistrict, c.company, v.get("districtId"), branch__archived_at__isnull=True)
-        if doctor and district and doctor.district_id != district.pk:
-            raise ValidationError("Врач не относится к выбранному участку.")
-        contact = scoped(m.Contact, c.company, v["contactId"])
-        if not contact.phone:
-            raise ValidationError("Добавьте номер для связи в карточке контакта.")
-        if ClinicWait.objects.filter(company=c.company, contact=contact, wait__status__in=("waiting", "offered")).exists():
-            raise ValidationError("У пациента уже есть активная запись в листе.")
-        # Legacy columns are intentionally not an additional source of patient identifiers.
-        suffix = hashlib.sha256(str(contact.pk).encode()).hexdigest()[:20]
-        row = m.Waitlist.objects.create(company=c.company, scope="clinic:" + str((doctor or spec).pk), contact_name="",
-                                        contact_phone=suffix, position=0)
-        wait = ClinicWait.objects.create(company=c.company, wait=row, doctor=doctor, specialty=spec, contact=contact,
-                    contact_key=contact.pk, district=district, consent_at=now, created_at=now, starts_at=v["startsAt"], ends_at=v["endsAt"],
-                    priority=v["priority"], contact_preference=v["contactPreference"], attachment_checked=v["attachmentChecked"])
-        event(c.company, "waitlist.join", now, wait=wait)
-        s.audit(c, "clinic.waitlist_join", wait.pk, after={"consentRecorded": True})
-        advance_locked(c.company, now)
-        return Response(wait_json(ClinicWait.objects.select_related(*WAITS).get(company=c.company, pk=wait.pk)), status=201)
+        return Response(wait_json(join_wait_locked(c, v, now)), status=201)
 
 
 class WaitAction(APIView):

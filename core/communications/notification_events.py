@@ -71,11 +71,17 @@ def enqueue_domain_notification(sender,instance,created,raw=False,**_):
             if instance.assignee_id and (created or changed("assignee_id")):
                 send("staff.assigned",change_key("lead",instance.assignee_id),instance.assignee_id)
         elif sender is m.Call:
+            if instance.type == "gateway_test":
+                return
             if created: send("call.new",f"call:{i}:new")
             missed = (instance.outcome in ("missed","no_answer") or
                 (instance.state in ("ended","failed") and not instance.connected_at and
                  instance.end_reason in ("no_answer","timeout","rejected","missed","busy","cancelled","gateway_lost")))
             if missed: send("call.missed",f"call:{i}:missed")
+            from core.gateway6.events import call_lifecycle
+            call_lifecycle(instance, started=created, connected=bool(instance.connected_at) and (created or changed("connected_at")),
+                           finished=instance.state in ("ended","failed") and (created or changed("state")),
+                           missed=missed and (created or changed("state")), occurred_at=at)
         elif sender is m.Message and created and instance.direction == "in":
             send("message.new",f"message:{i}:new",instance.conversation.assignee_id)
         elif sender is m.Conversation and instance.assignee_id and (created or changed("assignee_id")):
@@ -96,4 +102,7 @@ def enqueue_domain_notification(sender,instance,created,raw=False,**_):
         elif sender is m.Company and changed("status") and instance.status not in ("closed",):
             send("system",change_key("workspace_status",instance.status))
         elif sender is m.Integration and instance.status in ("error","degraded") and (created or changed("status") or changed("errors24h")):
-            send("integration.error",change_key("integration",instance.status))
+            key = change_key("integration",instance.status)
+            send("integration.error",key)
+            from core.gateway6.events import domain_emit
+            domain_emit(c, "integration.failed", i, key=key, occurred_at=at)

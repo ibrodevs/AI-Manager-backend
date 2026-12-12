@@ -748,3 +748,5 @@ from .platform5.moderation_models import ModerationQueue, ModerationReviewEvent 
 from .platform5.plans_models import PlanDefinition, PlanVersion, CompanyPlanAccess, PlanAccessRevision  # noqa: E402,F401
 from .platform5.support_models import SupportIndex, SupportTicket, SupportReply, SupportFile, SupportHistory  # noqa: E402,F401
 from .platform5.marketing_models import PublicRequest  # noqa: E402,F401
+from .gateway6.event_models import GatewayEvent  # noqa: E402,F401
+from .gateway6.models import GatewayTenantPolicy, GatewayConsent, GatewaySession, GatewayCall, GatewayAudit  # noqa: E402,F401

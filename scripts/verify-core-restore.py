@@ -18,6 +18,9 @@ def fingerprint(url):
             tables.extend(["core_moderationqueue","core_moderationreviewevent","core_planversion","core_companyplanaccess",
                            "core_planaccessrevision","core_platformoperationaudit","core_publicrequest","core_supportindex",
                            "core_supportticket","core_supportreply","core_supporthistory","core_supportfile"])
+        if os.environ.get("STAGE6_SYNTHETIC_ONLY")=="1":
+            tables.extend(["core_gatewaytenantpolicy","core_gatewayconsent","core_gatewaysession",
+                           "core_gatewaycall","core_gatewayaudit","core_gatewayevent"])
         counts={table:c.execute("select count(*) from "+table).fetchone()[0] for table in tables}
         counts["forced_rls"]=c.execute("SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity").fetchone()[0]
         counts["departments"]=c.execute("SELECT count(*) FROM auth_group WHERE name LIKE 'allmanager.platform.%'").fetchone()[0]
@@ -32,6 +35,15 @@ def fingerprint(url):
                 for value, in c.execute("SELECT row_to_json(t)::text FROM "+table+" AS t ORDER BY "+key):
                     digest.update(value.encode()+b"\n")
             counts["platform_synthetic_row_sha256"]=digest.hexdigest()
+        if os.environ.get("STAGE6_SYNTHETIC_ONLY")=="1":
+            digest=hashlib.sha256()
+            for table in ("core_gatewaytenantpolicy","core_gatewayconsent","core_gatewaysession",
+                          "core_gatewaycall","core_gatewayaudit","core_gatewayevent","core_appointment",
+                          "core_lead","core_conversation","core_message","core_questionnaire"):
+                digest.update((table+"\n").encode())
+                for (value,) in c.execute("SELECT row_to_json(t)::text FROM "+table+" AS t ORDER BY id"):
+                    digest.update(value.encode()+b"\n")
+            counts["gateway_synthetic_row_sha256"]=digest.hexdigest()
         return counts
 
 
@@ -50,6 +62,9 @@ def main():
         raise SystemExit("Stage 4 communications restore invariants failed.")
     if os.environ.get("STAGE5_SYNTHETIC_ONLY")=="1" and (first["forced_rls"]<83 or first["core_planversion"]<1 or any(first[t]<1 for t in ("core_publicrequest","core_supportfile","core_moderationreviewevent","core_planaccessrevision","core_platformoperationaudit"))):
         raise SystemExit("Stage 5 platform restore invariants failed.")
+    if os.environ.get("STAGE6_SYNTHETIC_ONLY")=="1" and (first["forced_rls"]<89 or
+        any(first[t]<1 for t in ("core_gatewayconsent","core_gatewaytenantpolicy","core_gatewayevent","core_gatewaycall","core_gatewayaudit","core_gatewaysession"))):
+        raise SystemExit("Stage 6 consent/run/ledger/audit restore invariants failed.")
     if first!=restored or first["core_verifiedcontact"]<1 or first["forced_rls"]<36 or first["departments"]!=5:
         raise SystemExit("Synthetic restore invariants failed.")
 

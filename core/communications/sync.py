@@ -248,4 +248,8 @@ def execute_approved_attempt(company_id, attempt_id, *, authorized_company_id=No
                 row.status='unknown' if write else 'conflict';row.reason='mapping_changed_after_read'
             else:
                 current.remote_version=out.remote_version;current.save(update_fields=['remote_version'])
-        row.save(update_fields=['status','reason','finished_at']);return row.status
+        row.save(update_fields=['status','reason','finished_at'])
+        if row.status in ("unknown", "retry", "failed", "error"):
+            from core.gateway6.events import domain_emit
+            domain_emit(company_id,"integration.failed",row.pk,key=row.pk,occurred_at=row.finished_at)
+        return row.status

@@ -36,6 +36,12 @@ def publish_notification(company_id, event, key, *, entity_id=None, recipient_id
     if event not in EVENTS:
         raise ValueError("Unknown notification event")
     payload={"event":event,"entity":str(entity_id or ""),"recipient":str(recipient_id or "")}
+    from core.gateway6.events import chain
+    correlation, conversation = chain()
+    if correlation:
+        payload["chain"] = str(correlation)
+        if conversation:
+            payload["conversation"] = str(conversation)
     if activity_at:
         payload["activity"]=activity_at.astimezone(utc.utc).isoformat()
     return enqueue(company_id,"notification.fanout",f"notify:{event}:{key}",payload,not_before=not_before)
@@ -122,7 +128,8 @@ def fanout(job):
         for channel in channels:
             if allowed(member,event,channel):
                 enqueue(job.company_id,"notification.send",f"notify:dispatch:{job.pk}:{member.user_id}:{channel}",
-                        {"event":event,"recipient":str(member.user_id),"channel":channel,"source":str(job.pk)})
+                        {"event":event,"recipient":str(member.user_id),"channel":channel,"source":str(job.pk),
+                         **{name:job.payload[name] for name in ("chain","conversation") if name in job.payload}})
                 dispatched += 1
     return Outcome.saved("fanout_saved") if dispatched else Outcome.suppressed("no_consented_recipients")
 
@@ -146,6 +153,8 @@ def deliver_notification(job):
     title, body, href = EVENTS[event]
     if rule:
         title, body = rule.title,rule.body
-    note=m.Notification.objects.create(company_id=job.company_id,user_id=member.user_id,
-        kind=event,title=title,body=body,href=href)
+    from core.gateway6.events import event_context
+    with event_context(job.payload.get("chain") or job.pk, job.payload.get("conversation")):
+        note=m.Notification.objects.create(company_id=job.company_id,user_id=member.user_id,
+            kind=event,title=title,body=body,href=href)
     return Outcome.saved("in_app_saved",str(note.pk))
