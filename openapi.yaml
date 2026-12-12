@@ -5542,6 +5542,1241 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/platform-management/analytics/:
+    get:
+      operationId: platform5_tenant_analytics
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+          format: uuid
+        description: Optional tenant branch.
+      - in: query
+        name: employee
+        schema:
+          type: string
+          format: uuid
+        description: Optional tenant membership ID.
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+        description: Local start date, inclusive.
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+        description: Local end date, inclusive.
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantAnalyticsReportOutput'
+          description: ''
+  /api/v1/platform-management/analytics/export/:
+    get:
+      operationId: platform5_tenant_analytics_export
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+          format: uuid
+        description: Optional tenant branch.
+      - in: query
+        name: employee
+        schema:
+          type: string
+          format: uuid
+        description: Optional tenant membership ID.
+      - in: query
+        name: fileType
+        schema:
+          type: string
+          enum:
+          - csv
+          - xlsx
+        required: true
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+        description: Local start date, inclusive.
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+        description: Local end date, inclusive.
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/platform-management/control/accounts/:
+    post:
+      operationId: stage5_control_account_lookup
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Lookup'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Lookup'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Lookup'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlAccountsResponse'
+          description: ''
+  /api/v1/platform-management/control/accounts/{user_id}/memberships/:
+    post:
+      operationId: stage5_control_account_memberships
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Reason'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlMembershipsResponse'
+          description: ''
+  /api/v1/platform-management/control/accounts/{user_id}/roles/:
+    put:
+      operationId: stage5_control_account_roles
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Roles'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Roles'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Roles'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlRolesResponse'
+          description: ''
+  /api/v1/platform-management/control/accounts/{user_id}/sessions/revoke/:
+    post:
+      operationId: stage5_control_account_revoke
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Reason'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlRevokeResponse'
+          description: ''
+  /api/v1/platform-management/control/accounts/{user_id}/state/:
+    patch:
+      operationId: stage5_control_account_state
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAccountState'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAccountState'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAccountState'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlAccountResponse'
+          description: ''
+  /api/v1/platform-management/control/audit/:
+    post:
+      operationId: stage5_control_audit_read
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Reason'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlAuditResponse'
+          description: ''
+  /api/v1/platform-management/control/companies/:
+    get:
+      operationId: stage5_control_company_list
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 25
+      - in: query
+        name: offset
+        schema:
+          type: integer
+          maximum: 10000
+          minimum: 0
+          default: 0
+      - in: query
+        name: query
+        schema:
+          type: string
+          maxLength: 100
+      - in: query
+        name: status
+        schema:
+          enum:
+          - onboarding
+          - moderation
+          - active
+          - suspended
+          - closed
+          type: string
+          minLength: 1
+        description: |-
+          * `onboarding` - onboarding
+          * `moderation` - moderation
+          * `active` - active
+          * `suspended` - suspended
+          * `closed` - closed
+      tags:
+      - Internal control
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlCompaniesResponse'
+          description: ''
+  /api/v1/platform-management/control/companies/{company_id}/:
+    get:
+      operationId: stage5_control_company_detail
+      parameters:
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Internal control
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlCompanyResponse'
+          description: ''
+    patch:
+      operationId: stage5_control_company_status
+      parameters:
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCompanyState'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCompanyState'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCompanyState'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlCompanyResponse'
+          description: ''
+  /api/v1/platform-management/control/companies/{company_id}/history/:
+    post:
+      operationId: stage5_control_company_history
+      parameters:
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Reason'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlHistoryResponse'
+          description: ''
+  /api/v1/platform-management/control/companies/{company_id}/plan/:
+    post:
+      operationId: stage5_control_company_plan_snapshot
+      parameters:
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Reason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Reason'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlFinanceAssignmentResponse'
+          description: ''
+  /api/v1/platform-management/control/dashboard/:
+    get:
+      operationId: stage5_control_dashboard
+      tags:
+      - Internal control
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlDashboardResponse'
+          description: ''
+  /api/v1/platform-management/control/integrations/:
+    post:
+      operationId: stage5_control_integration_health
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Scope'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Scope'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Scope'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlIntegrationsResponse'
+          description: ''
+  /api/v1/platform-management/control/me/:
+    get:
+      operationId: stage5_control_me
+      tags:
+      - Internal control
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlMeResponse'
+          description: ''
+  /api/v1/platform-management/marketing/intake/:
+    get:
+      operationId: api_v1_platform_management_marketing_intake_retrieve
+      tags:
+      - Marketing
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntakeState'
+          description: ''
+    post:
+      operationId: api_v1_platform_management_marketing_intake_create
+      tags:
+      - Marketing
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntakeInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntakeAccepted'
+          description: ''
+  /api/v1/platform-management/marketing/requests/:
+    get:
+      operationId: api_v1_platform_management_marketing_requests_retrieve
+      tags:
+      - Marketing
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffIntakeList'
+          description: ''
+  /api/v1/platform-management/moderation/{company_id}/decision/:
+    post:
+      operationId: api_v1_platform_management_moderation_decision_create
+      parameters:
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DecideInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DecideInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationStateOutput'
+          description: ''
+  /api/v1/platform-management/moderation/{company_id}/open/:
+    post:
+      operationId: api_v1_platform_management_moderation_open_create
+      parameters:
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ReasonInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReasonInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationStateOutput'
+          description: ''
+  /api/v1/platform-management/moderation/owner/:
+    get:
+      operationId: api_v1_platform_management_moderation_owner_retrieve
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationStateOutput'
+          description: ''
+    post:
+      operationId: api_v1_platform_management_moderation_owner_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OwnerInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OwnerInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationStateOutput'
+          description: ''
+  /api/v1/platform-management/moderation/queue/:
+    post:
+      operationId: api_v1_platform_management_moderation_queue_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ReasonInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReasonInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationQueueOutput'
+          description: ''
+  /api/v1/platform-management/plans/:
+    get:
+      operationId: api_v1_platform_management_plans_list
+      tags:
+      - Plans
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlanVersionOutput'
+          description: ''
+    post:
+      operationId: api_v1_platform_management_plans_create
+      tags:
+      - Plans
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanVersionInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlanVersionInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlanVersionInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanVersionOutput'
+          description: ''
+  /api/v1/platform-management/plans/assignments/{company_id}/:
+    get:
+      operationId: api_v1_platform_management_plans_assignments_retrieve
+      parameters:
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Plans
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanAccessOutput'
+          description: ''
+    put:
+      operationId: api_v1_platform_management_plans_assignments_update
+      parameters:
+      - in: path
+        name: company_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Plans
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanAccessInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlanAccessInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlanAccessInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanAccessOutput'
+          description: ''
+  /api/v1/platform-management/plans/catalog/:
+    get:
+      operationId: api_v1_platform_management_plans_catalog_list
+      tags:
+      - Plans
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlanCatalogItem'
+          description: ''
+  /api/v1/platform-management/plans/companies/:
+    get:
+      operationId: api_v1_platform_management_plans_companies_list
+      tags:
+      - Plans
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlanCompanyDirectoryItem'
+          description: ''
+  /api/v1/platform-management/plans/current/:
+    get:
+      operationId: api_v1_platform_management_plans_current_retrieve
+      tags:
+      - Plans
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanAccessOutput'
+          description: ''
+  /api/v1/platform-management/support/client/:
+    get:
+      operationId: stage5_support_client_list
+      parameters:
+      - in: query
+        name: category
+        schema:
+          type: string
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: priority
+        schema:
+          type: string
+      - in: query
+        name: search
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+      tags:
+      - Support
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: stage5_support_client_create
+      tags:
+      - Support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportTicketInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportTicketInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportTicketInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/client/{id}/:
+    get:
+      operationId: stage5_support_client_detail
+      parameters:
+      - in: query
+        name: before
+        schema:
+          type: string
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Support
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/client/{id}/action/:
+    post:
+      operationId: stage5_support_client_action
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportClientActionInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportClientActionInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportClientActionInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/client/{id}/files/{file_id}/:
+    get:
+      operationId: stage5_support_client_file
+      parameters:
+      - in: path
+        name: file_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Support
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/platform-management/support/client/{id}/reply/:
+    post:
+      operationId: stage5_support_client_reply
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportReplyInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportReplyInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportReplyInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/help/:
+    get:
+      operationId: stage5_support_help
+      parameters:
+      - in: query
+        name: search
+        schema:
+          type: string
+      tags:
+      - Support
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/internal/:
+    get:
+      operationId: stage5_support_internal_list
+      parameters:
+      - in: query
+        name: category
+        schema:
+          type: string
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: offset
+        schema:
+          type: integer
+      - in: query
+        name: priority
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+      tags:
+      - Support
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/internal/{id}/:
+    get:
+      operationId: stage5_support_internal_detail
+      parameters:
+      - in: header
+        name: X-Support-Reason
+        schema:
+          type: string
+        description: Purpose of opening this specific consented ticket; do not enter
+          passwords or customer records.
+        required: true
+      - in: query
+        name: before
+        schema:
+          type: string
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Support
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/internal/{id}/action/:
+    post:
+      operationId: stage5_support_internal_action
+      parameters:
+      - in: header
+        name: X-Support-Reason
+        schema:
+          type: string
+        description: Purpose of opening this specific consented ticket; do not enter
+          passwords or customer records.
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportActionInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportActionInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportActionInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/internal/{id}/files/{file_id}/:
+    get:
+      operationId: stage5_support_internal_file
+      parameters:
+      - in: header
+        name: X-Support-Reason
+        schema:
+          type: string
+        description: Purpose of opening this specific consented ticket; do not enter
+          passwords or customer records.
+        required: true
+      - in: path
+        name: file_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Support
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/platform-management/support/internal/{id}/reply/:
+    post:
+      operationId: stage5_support_internal_reply
+      parameters:
+      - in: header
+        name: X-Support-Reason
+        schema:
+          type: string
+        description: Purpose of opening this specific consented ticket; do not enter
+          passwords or customer records.
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportReplyInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportReplyInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportReplyInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/specialists/:
+    get:
+      operationId: stage5_support_specialists
+      tags:
+      - Support
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/platform-management/support/status/:
+    get:
+      operationId: stage5_support_status
+      tags:
+      - Support
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/platform/me/:
     get:
       operationId: api_v1_platform_me_retrieve
@@ -6487,22 +7722,99 @@ paths:
           description: ''
 components:
   schemas:
-    ActionEnum:
-      enum:
-      - assign
-      - take
-      - transfer
-      - release
-      - close
-      - reopen
-      type: string
-      description: |-
-        * `assign` - assign
-        * `take` - take
-        * `transfer` - transfer
-        * `release` - release
-        * `close` - close
-        * `reopen` - reopen
+    AnalyticsDailyOutput:
+      type: object
+      properties:
+        day:
+          type: string
+          format: date
+        calls:
+          type: integer
+          minimum: 0
+        leads:
+          type: integer
+          minimum: 0
+        chats:
+          type: integer
+          minimum: 0
+      required:
+      - calls
+      - chats
+      - day
+      - leads
+    AnalyticsFiltersOutput:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        branch:
+          type: string
+          format: uuid
+          nullable: true
+        employee:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - branch
+      - employee
+      - from
+      - to
+    AnalyticsOptionOutput:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        active:
+          type: boolean
+      required:
+      - id
+      - name
+    AnalyticsSectionOutput:
+      type: object
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsValue'
+      required:
+      - key
+      - label
+      - rows
+    AnalyticsValue:
+      type: object
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        value:
+          nullable: true
+          description: Observed number or text; null if evidence is insufficient.
+        unit:
+          type: string
+        detail:
+          type: string
+        empty:
+          type: string
+      required:
+      - detail
+      - empty
+      - key
+      - label
+      - unit
+      - value
     ApplicabilityInput:
       type: object
       properties:
@@ -6517,6 +7829,30 @@ components:
       required:
       - field
       - notApplicable
+    AssistantModesEnum:
+      enum:
+      - 'off'
+      - leads
+      - consult
+      - consultation
+      - booking
+      - semi
+      - human
+      - all_human
+      - leads_only
+      - 'on'
+      type: string
+      description: |-
+        * `off` - off
+        * `leads` - leads
+        * `consult` - consult
+        * `consultation` - consultation
+        * `booking` - booking
+        * `semi` - semi
+        * `human` - human
+        * `all_human` - all_human
+        * `leads_only` - leads_only
+        * `on` - on
     AttemptInput:
       type: object
       properties:
@@ -7097,7 +8433,7 @@ components:
           nullable: true
         state:
           allOf:
-          - $ref: '#/components/schemas/StateEnum'
+          - $ref: '#/components/schemas/CallStateEnum'
           readOnly: true
         end_reason:
           type: string
@@ -7148,6 +8484,38 @@ components:
       - transferred
       - turns
       - type
+    CallStateEnum:
+      enum:
+      - received
+      - connecting
+      - active
+      - transferring
+      - ended
+      - failed
+      type: string
+      description: |-
+        * `received` - received
+        * `connecting` - connecting
+        * `active` - active
+        * `transferring` - transferring
+        * `ended` - ended
+        * `failed` - failed
+    CategoryEnum:
+      enum:
+      - account
+      - moderation
+      - tariff
+      - communications
+      - technical
+      - other
+      type: string
+      description: |-
+        * `account` - account
+        * `moderation` - moderation
+        * `tariff` - tariff
+        * `communications` - communications
+        * `technical` - technical
+        * `other` - other
     ChallengeInput:
       type: object
       properties:
@@ -7169,6 +8537,20 @@ components:
           format: uuid
       required:
       - challengeId
+    CodeEnum:
+      enum:
+      - start
+      - business
+      - pro
+      - corporate
+      - institution
+      type: string
+      description: |-
+        * `start` - start
+        * `business` - business
+        * `pro` - pro
+        * `corporate` - corporate
+        * `institution` - institution
     CommandInput:
       type: object
       properties:
@@ -7297,6 +8679,16 @@ components:
       - sphere
       - status
       - timezone
+    CompanyStateStatusEnum:
+      enum:
+      - active
+      - suspended
+      - moderation
+      type: string
+      description: |-
+        * `active` - active
+        * `suspended` - suspended
+        * `moderation` - moderation
     CompleteInput:
       type: object
       properties:
@@ -7499,6 +8891,141 @@ components:
       description: |-
         * `sms` - sms
         * `callback` - callback
+    ControlAccountOutput:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        active:
+          type: boolean
+        staff:
+          type: boolean
+        roles:
+          type: array
+          items:
+            type: string
+      required:
+      - active
+      - id
+      - staff
+      - username
+    ControlAuditOutput:
+      type: object
+      properties:
+        actor_id:
+          type: integer
+        action:
+          type: string
+        target_type:
+          type: string
+        target_id:
+          type: string
+        outcome:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - action
+      - actor_id
+      - created_at
+      - outcome
+      - target_id
+      - target_type
+    ControlCompanyOutput:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        sphere:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        archived:
+          type: boolean
+      required:
+      - archived
+      - createdAt
+      - id
+      - name
+      - sphere
+      - status
+    ControlHistoryEventOutput:
+      type: object
+      properties:
+        action:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        metadata:
+          type: object
+          additionalProperties: {}
+      required:
+      - action
+      - created_at
+    ControlIntegrationOutput:
+      type: object
+      properties:
+        key:
+          type: string
+        status:
+          type: string
+        errors24h:
+          type: integer
+      required:
+      - errors24h
+      - key
+      - status
+    ControlMembershipOutput:
+      type: object
+      properties:
+        companyId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        role:
+          type: string
+      required:
+      - companyId
+      - name
+      - role
+    ControlQueueIssueOutput:
+      type: object
+      properties:
+        status:
+          type: string
+        total:
+          type: integer
+      required:
+      - status
+      - total
+    ControlWorkerOutput:
+      type: object
+      properties:
+        name:
+          type: string
+        checked_at:
+          type: string
+          format: date-time
+        failed_count:
+          type: integer
+        processed_count:
+          type: integer
+      required:
+      - checked_at
+      - failed_count
+      - name
+      - processed_count
     CurrencyEnum:
       enum:
       - KGS
@@ -7511,6 +9038,30 @@ components:
         * `KZT` - KZT
         * `RUB` - RUB
         * `USD` - USD
+    DecideInput:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 150
+        decision:
+          $ref: '#/components/schemas/DecisionEnum'
+        revision:
+          type: integer
+          minimum: 1
+        note:
+          type: string
+          maxLength: 1500
+          minLength: 3
+        checklist:
+          type: object
+          additionalProperties:
+            type: boolean
+      required:
+      - decision
+      - note
+      - reason
+      - revision
     Decision:
       type: object
       properties:
@@ -7526,30 +9077,35 @@ components:
       required:
       - expectedRevision
       - remoteVersion
+    DecisionEnum:
+      enum:
+      - changes_requested
+      - approved
+      - rejected
+      - blocked
+      - reopen
+      type: string
+      description: |-
+        * `changes_requested` - changes_requested
+        * `approved` - approved
+        * `rejected` - rejected
+        * `blocked` - blocked
+        * `reopen` - reopen
     DepartmentInput:
       type: object
       properties:
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
         roles:
           type: array
           items:
-            $ref: '#/components/schemas/DepartmentInputRolesEnum'
+            $ref: '#/components/schemas/InternalDepartmentEnum'
           maxItems: 5
       required:
+      - reason
       - roles
-    DepartmentInputRolesEnum:
-      enum:
-      - sales
-      - moderator
-      - support
-      - finance
-      - engineer
-      type: string
-      description: |-
-        * `sales` - sales
-        * `moderator` - moderator
-        * `support` - support
-        * `finance` - finance
-        * `engineer` - engineer
     DirectionEnum:
       enum:
       - inbound
@@ -7693,6 +9249,22 @@ components:
       - id
       - question
       - short_answer
+    FeaturesEnum:
+      enum:
+      - crm
+      - calendar
+      - clinic
+      - inbox
+      - phone
+      - widget
+      type: string
+      description: |-
+        * `crm` - crm
+        * `calendar` - calendar
+        * `clinic` - clinic
+        * `inbox` - inbox
+        * `phone` - phone
+        * `widget` - widget
     FeedItem:
       type: object
       properties:
@@ -7775,7 +9347,7 @@ components:
       type: object
       properties:
         action:
-          $ref: '#/components/schemas/ActionEnum'
+          $ref: '#/components/schemas/InboxActionInputActionEnum'
         assigneeId:
           type: integer
           maximum: 9223372036854775807
@@ -7783,6 +9355,22 @@ components:
           format: int64
       required:
       - action
+    InboxActionInputActionEnum:
+      enum:
+      - assign
+      - take
+      - transfer
+      - release
+      - close
+      - reopen
+      type: string
+      description: |-
+        * `assign` - assign
+        * `take` - take
+        * `transfer` - transfer
+        * `release` - release
+        * `close` - close
+        * `reopen` - reopen
     InboxLeadInput:
       type: object
       properties:
@@ -7816,6 +9404,117 @@ components:
             format: uri
       required:
       - idempotencyKey
+    IntakeAccepted:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/IntakeAcceptedStatusEnum'
+      required:
+      - status
+    IntakeAcceptedStatusEnum:
+      enum:
+      - saved
+      type: string
+      description: '* `saved` - saved'
+    IntakeInput:
+      type: object
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        source:
+          $ref: '#/components/schemas/IntakeInputSourceEnum'
+        name:
+          type: string
+          maxLength: 100
+        companyName:
+          type: string
+          maxLength: 140
+        contactEmail:
+          type: string
+          format: email
+          maxLength: 254
+        consent:
+          type: boolean
+        noticeVersion:
+          type: string
+          maxLength: 40
+        utm:
+          type: object
+          additionalProperties:
+            type: string
+            maxLength: 180
+      required:
+      - consent
+      - contactEmail
+      - name
+      - noticeVersion
+      - requestId
+      - source
+    IntakeInputSourceEnum:
+      enum:
+      - home
+      - contacts
+      - pricing
+      - demo
+      - business
+      type: string
+      description: |-
+        * `home` - home
+        * `contacts` - contacts
+        * `pricing` - pricing
+        * `demo` - demo
+        * `business` - business
+    IntakeState:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        noticeVersion:
+          type: string
+      required:
+      - enabled
+      - noticeVersion
+    IntegrationsEnum:
+      enum:
+      - google_calendar
+      - google_sheets
+      - amocrm
+      - bitrix24
+      - yclients
+      - altegio
+      - medical
+      - external_rest
+      - webhook
+      - one_c
+      - postgres
+      type: string
+      description: |-
+        * `google_calendar` - google_calendar
+        * `google_sheets` - google_sheets
+        * `amocrm` - amocrm
+        * `bitrix24` - bitrix24
+        * `yclients` - yclients
+        * `altegio` - altegio
+        * `medical` - medical
+        * `external_rest` - external_rest
+        * `webhook` - webhook
+        * `one_c` - one_c
+        * `postgres` - postgres
+    InternalDepartmentEnum:
+      enum:
+      - sales
+      - moderator
+      - support
+      - finance
+      - engineer
+      type: string
+      description: |-
+        * `sales` - sales
+        * `moderator` - moderator
+        * `support` - support
+        * `finance` - finance
+        * `engineer` - engineer
     InvitationAccepted:
       type: object
       properties:
@@ -8281,6 +9980,20 @@ components:
           format: uri
       required:
       - logo
+    Lookup:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+        query:
+          type: string
+          maxLength: 100
+          minLength: 3
+      required:
+      - query
+      - reason
     MFAInput:
       type: object
       properties:
@@ -8446,6 +10159,59 @@ components:
           nullable: true
       required:
       - clientEventId
+    ModerationQueueOutput:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueueItem'
+      required:
+      - items
+    ModerationStateOutput:
+      type: object
+      properties:
+        companyId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        state:
+          type: string
+        stateLabel:
+          type: string
+        revision:
+          type: integer
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+        missing:
+          type: array
+          items:
+            type: string
+        material:
+          $ref: '#/components/schemas/SubmittedMaterialOutput'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewHistoryOutput'
+        notice:
+          type: string
+        externalActivation:
+          type: boolean
+      required:
+      - checks
+      - companyId
+      - externalActivation
+      - history
+      - material
+      - missing
+      - name
+      - notice
+      - revision
+      - state
+      - stateLabel
     NewPassword:
       type: object
       properties:
@@ -8469,6 +10235,18 @@ components:
           minLength: 2
       required:
       - text
+    NotificationAudienceRoleEnum:
+      enum:
+      - owner
+      - admin
+      - staff
+      - accountant
+      type: string
+      description: |-
+        * `owner` - owner
+        * `admin` - admin
+        * `staff` - staff
+        * `accountant` - accountant
     NotificationChannelEnum:
       enum:
       - in_app
@@ -8498,6 +10276,7 @@ components:
       - ticket.released
       - moderation.status
       - integration.error
+      - limit.warning
       - limit.reached
       - system
       type: string
@@ -8515,6 +10294,7 @@ components:
         * `ticket.released` - ticket.released
         * `moderation.status` - moderation.status
         * `integration.error` - integration.error
+        * `limit.warning` - limit.warning
         * `limit.reached` - limit.reached
         * `system` - system
     NullEnum:
@@ -8538,6 +10318,33 @@ components:
       required:
       - id
       - name
+    OwnerInput:
+      type: object
+      properties:
+        action:
+          $ref: '#/components/schemas/OwnerInputActionEnum'
+        revision:
+          type: integer
+          minimum: 0
+        note:
+          type: string
+          maxLength: 1500
+        contactEmail:
+          type: string
+          format: email
+      required:
+      - action
+      - revision
+    OwnerInputActionEnum:
+      enum:
+      - prepare
+      - correct
+      - submit
+      type: string
+      description: |-
+        * `prepare` - prepare
+        * `correct` - correct
+        * `submit` - submit
     PaginatedBranchList:
       type: object
       required:
@@ -8768,6 +10575,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Staff'
+    PatchedAccountState:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+        active:
+          type: boolean
     PatchedBookingInput:
       type: object
       properties:
@@ -9004,7 +10820,7 @@ components:
           nullable: true
         state:
           allOf:
-          - $ref: '#/components/schemas/StateEnum'
+          - $ref: '#/components/schemas/CallStateEnum'
           readOnly: true
         end_reason:
           type: string
@@ -9062,6 +10878,15 @@ components:
           maxLength: 30
         hours: {}
         settings: {}
+    PatchedCompanyState:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+        status:
+          $ref: '#/components/schemas/CompanyStateStatusEnum'
     PatchedContact:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -9500,6 +11325,528 @@ components:
           format: uri
       required:
       - photo
+    PlanAccessInput:
+      type: object
+      properties:
+        versionId:
+          type: string
+          format: uuid
+        expectedRevision:
+          type: integer
+          minimum: 0
+        active:
+          type: boolean
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+      required:
+      - active
+      - expectedRevision
+      - reason
+    PlanAccessOutput:
+      type: object
+      properties:
+        assigned:
+          type: boolean
+        active:
+          type: boolean
+          nullable: true
+        configuredActive:
+          type: boolean
+          nullable: true
+        revision:
+          type: integer
+        plan:
+          allOf:
+          - $ref: '#/components/schemas/PlanVersionOutput'
+          nullable: true
+        startsAt:
+          type: string
+          format: date-time
+          nullable: true
+        endsAt:
+          type: string
+          format: date-time
+          nullable: true
+        usage:
+          type: object
+          additionalProperties: {}
+        history:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+      required:
+      - active
+      - assigned
+      - configuredActive
+      - endsAt
+      - history
+      - plan
+      - revision
+      - startsAt
+      - usage
+    PlanCatalogItem:
+      type: object
+      properties:
+        code:
+          type: string
+        label:
+          type: string
+        description:
+          type: string
+        version:
+          type: integer
+        priceMinor:
+          type: integer
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+      required:
+      - code
+      - currency
+      - description
+      - label
+      - priceMinor
+      - version
+    PlanCompanyDirectoryItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+      required:
+      - id
+      - name
+      - status
+    PlanLimits:
+      type: object
+      properties:
+        users:
+          type: integer
+          maximum: 100000
+          minimum: 0
+          nullable: true
+        branches:
+          type: integer
+          maximum: 100000
+          minimum: 0
+          nullable: true
+        numbers:
+          type: integer
+          maximum: 100000
+          minimum: 0
+          nullable: true
+        lines:
+          type: integer
+          maximum: 100000
+          minimum: 0
+          nullable: true
+        minutes:
+          type: integer
+          maximum: 100000000
+          minimum: 0
+          nullable: true
+        dialogs:
+          type: integer
+          maximum: 100000000
+          minimum: 0
+          nullable: true
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanLimitsChannelsEnum'
+          maxItems: 8
+        assistantModes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssistantModesEnum'
+          maxItems: 10
+        integrations:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntegrationsEnum'
+          maxItems: 11
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeaturesEnum'
+          maxItems: 6
+        audioRetentionDays:
+          type: integer
+          maximum: 3650
+          minimum: 0
+          nullable: true
+        apiAccess:
+          type: boolean
+      required:
+      - apiAccess
+      - assistantModes
+      - audioRetentionDays
+      - branches
+      - channels
+      - dialogs
+      - features
+      - integrations
+      - lines
+      - minutes
+      - numbers
+      - users
+    PlanLimitsChannelsEnum:
+      enum:
+      - widget
+      - telegram
+      - whatsapp
+      - instagram
+      - facebook
+      - vk
+      - phone
+      - email
+      type: string
+      description: |-
+        * `widget` - widget
+        * `telegram` - telegram
+        * `whatsapp` - whatsapp
+        * `instagram` - instagram
+        * `facebook` - facebook
+        * `vk` - vk
+        * `phone` - phone
+        * `email` - email
+    PlanVersionInput:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/CodeEnum'
+        label:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          default: ''
+          maxLength: 500
+        limits:
+          $ref: '#/components/schemas/PlanLimits'
+        priceMinor:
+          type: integer
+          maximum: 1000000000
+          minimum: 0
+          nullable: true
+        currency:
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/CurrencyEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        state:
+          $ref: '#/components/schemas/PlanVersionInputStateEnum'
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+        expectedVersion:
+          type: integer
+          minimum: 0
+      required:
+      - code
+      - expectedVersion
+      - label
+      - limits
+      - reason
+      - state
+    PlanVersionInputStateEnum:
+      enum:
+      - draft
+      - published
+      - withdrawn
+      type: string
+      description: |-
+        * `draft` - draft
+        * `published` - published
+        * `withdrawn` - withdrawn
+    PlanVersionOutput:
+      type: object
+      properties:
+        code:
+          type: string
+        label:
+          type: string
+        description:
+          type: string
+        version:
+          type: integer
+        priceMinor:
+          type: integer
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        id:
+          type: string
+          format: uuid
+        limits:
+          $ref: '#/components/schemas/PlanLimits'
+        state:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - code
+      - createdAt
+      - currency
+      - description
+      - id
+      - label
+      - limits
+      - priceMinor
+      - state
+      - version
+    PlatformControlAccountList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlAccountOutput'
+      required:
+      - items
+    PlatformControlAccountResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/ControlAccountOutput'
+      required:
+      - result
+    PlatformControlAccountsResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlAccountList'
+      required:
+      - result
+    PlatformControlAssignmentSnapshot:
+      type: object
+      properties:
+        assigned:
+          type: boolean
+        planCode:
+          type: string
+        planVersion:
+          type: integer
+        revision:
+          type: integer
+        active:
+          type: boolean
+      required:
+      - assigned
+    PlatformControlAuditList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlAuditOutput'
+      required:
+      - items
+    PlatformControlAuditResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlAuditList'
+      required:
+      - result
+    PlatformControlCompaniesResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlCompanyPage'
+      required:
+      - result
+    PlatformControlCompanyPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlCompanyOutput'
+        nextOffset:
+          type: integer
+          nullable: true
+      required:
+      - items
+      - nextOffset
+    PlatformControlCompanyResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/ControlCompanyOutput'
+      required:
+      - result
+    PlatformControlCounters:
+      type: object
+      properties:
+        companies:
+          type: object
+          additionalProperties:
+            type: integer
+        companyCount:
+          type: integer
+        accountCount:
+          type: integer
+        activeAccountCount:
+          type: integer
+        supportCount:
+          type: integer
+        workers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlWorkerOutput'
+    PlatformControlDashboardResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlCounters'
+      required:
+      - result
+    PlatformControlDepartmentChange:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            type: string
+        tenantAccessGranted:
+          type: boolean
+      required:
+      - roles
+      - tenantAccessGranted
+    PlatformControlFinanceAssignmentResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlAssignmentSnapshot'
+      required:
+      - result
+    PlatformControlHistoryLists:
+      type: object
+      properties:
+        tenantEvents:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlHistoryEventOutput'
+        statusChanges:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlHistoryEventOutput'
+      required:
+      - statusChanges
+      - tenantEvents
+    PlatformControlHistoryResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlHistoryLists'
+      required:
+      - result
+    PlatformControlIdentity:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+        tenantAccessGranted:
+          type: boolean
+      required:
+      - capabilities
+      - roles
+      - tenantAccessGranted
+    PlatformControlIntegrationHealth:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlIntegrationOutput'
+        errorCount:
+          type: integer
+        queueIssues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlQueueIssueOutput'
+        providerVerified:
+          type: boolean
+      required:
+      - errorCount
+      - items
+      - providerVerified
+      - queueIssues
+    PlatformControlIntegrationsResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlIntegrationHealth'
+      required:
+      - result
+    PlatformControlMeResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlIdentity'
+      required:
+      - result
+    PlatformControlMembershipList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlMembershipOutput'
+      required:
+      - items
+    PlatformControlMembershipsResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlMembershipList'
+      required:
+      - result
+    PlatformControlRevokeCount:
+      type: object
+      properties:
+        revoked:
+          type: integer
+      required:
+      - revoked
+    PlatformControlRevokeResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlRevokeCount'
+      required:
+      - result
+    PlatformControlRolesResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlDepartmentChange'
+      required:
+      - result
     PlatformMeOutput:
       type: object
       properties:
@@ -9651,6 +11998,30 @@ components:
             maxLength: 300
       required:
       - fields
+    QueueItem:
+      type: object
+      properties:
+        companyId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        state:
+          type: string
+        label:
+          type: string
+        revision:
+          type: integer
+        at:
+          type: string
+          format: date-time
+      required:
+      - at
+      - companyId
+      - label
+      - name
+      - revision
+      - state
     RatingEnum:
       enum:
       - -1
@@ -9659,6 +12030,23 @@ components:
       description: |-
         * `-1` - -1
         * `1` - 1
+    Reason:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+      required:
+      - reason
+    ReasonInput:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 150
+      required:
+      - reason
     ReceiptInput:
       type: object
       properties:
@@ -9778,6 +12166,41 @@ components:
         * `room` - room
         * `box` - box
         * `equipment` - equipment
+    ReviewHistoryOutput:
+      type: object
+      properties:
+        revision:
+          type: integer
+        event:
+          type: string
+        state:
+          type: string
+        stateLabel:
+          type: string
+        note:
+          type: string
+        actor:
+          type: string
+        at:
+          type: string
+          format: date-time
+        checklist:
+          type: object
+          additionalProperties:
+            type: boolean
+        knowledgeVersion:
+          type: integer
+          nullable: true
+      required:
+      - actor
+      - at
+      - checklist
+      - event
+      - knowledgeVersion
+      - note
+      - revision
+      - state
+      - stateLabel
     RoleEnum:
       enum:
       - admin
@@ -9788,6 +12211,21 @@ components:
         * `admin` - admin
         * `staff` - staff
         * `accountant` - accountant
+    Roles:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/InternalDepartmentEnum'
+          maxItems: 5
+      required:
+      - reason
+      - roles
     Routing:
       type: object
       properties:
@@ -9831,7 +12269,7 @@ components:
         roles:
           type: array
           items:
-            $ref: '#/components/schemas/RuleSettingRolesEnum'
+            $ref: '#/components/schemas/NotificationAudienceRoleEnum'
           maxItems: 4
         recipients:
           type: array
@@ -9853,24 +12291,25 @@ components:
       - recipients
       - roles
       - title
-    RuleSettingRolesEnum:
-      enum:
-      - owner
-      - admin
-      - staff
-      - accountant
-      type: string
-      description: |-
-        * `owner` - owner
-        * `admin` - admin
-        * `staff` - staff
-        * `accountant` - accountant
     ScheduleInput:
       type: object
       properties:
         hours: {}
       required:
       - hours
+    Scope:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+        companyId:
+          type: string
+          format: uuid
+      required:
+      - companyId
+      - reason
     Service:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -10061,6 +12500,52 @@ components:
       - created_at
       - id
       - name
+    StaffIntakeList:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffIntakeRow'
+        nextCursor:
+          type: string
+          nullable: true
+      required:
+      - nextCursor
+      - results
+    StaffIntakeRow:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        source:
+          type: string
+        name:
+          type: string
+        companyName:
+          type: string
+        contactEmail:
+          type: string
+          format: email
+        utm:
+          type: object
+          additionalProperties:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - companyName
+      - contactEmail
+      - createdAt
+      - id
+      - kind
+      - name
+      - source
+      - utm
     StaffTransferInput:
       type: object
       properties:
@@ -10091,22 +12576,6 @@ components:
       required:
       - authorizationUrl
       - browserToken
-    StateEnum:
-      enum:
-      - received
-      - connecting
-      - active
-      - transferring
-      - ended
-      - failed
-      type: string
-      description: |-
-        * `received` - received
-        * `connecting` - connecting
-        * `active` - active
-        * `transferring` - transferring
-        * `ended` - ended
-        * `failed` - failed
     SubmitInput:
       type: object
       properties:
@@ -10115,6 +12584,130 @@ components:
           minimum: 0
       required:
       - revision
+    SubmittedMaterialOutput:
+      type: object
+      properties:
+        contactEmail:
+          type: string
+        knowledgeVersion:
+          type: integer
+          nullable: true
+        name:
+          type: string
+        sphere:
+          type: string
+        contactPhone:
+          type: string
+        services:
+          type: integer
+        branches:
+          type: integer
+        serviceNames:
+          type: array
+          items:
+            type: string
+        summary:
+          type: string
+        stopTopics:
+          type: array
+          items:
+            type: string
+        handoff:
+          type: string
+      required:
+      - contactEmail
+      - knowledgeVersion
+    SupportActionInput:
+      type: object
+      properties:
+        action:
+          $ref: '#/components/schemas/SupportActionInputActionEnum'
+        specialistId:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+        priority:
+          type: string
+          description: 'Приоритет обращения: low, normal, high или urgent.'
+      required:
+      - action
+    SupportActionInputActionEnum:
+      enum:
+      - assign
+      - close
+      - reopen
+      - priority
+      type: string
+      description: |-
+        * `assign` - assign
+        * `close` - close
+        * `reopen` - reopen
+        * `priority` - priority
+    SupportClientActionInput:
+      type: object
+      properties:
+        action:
+          $ref: '#/components/schemas/SupportClientActionInputActionEnum'
+      required:
+      - action
+    SupportClientActionInputActionEnum:
+      enum:
+      - close
+      - reopen
+      type: string
+      description: |-
+        * `close` - close
+        * `reopen` - reopen
+    SupportReplyInput:
+      type: object
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        body:
+          type: string
+          default: ''
+          maxLength: 4000
+        files:
+          type: array
+          items:
+            type: string
+            format: uri
+      required:
+      - requestId
+    SupportTicketInput:
+      type: object
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        subject:
+          type: string
+          maxLength: 160
+        category:
+          $ref: '#/components/schemas/CategoryEnum'
+        priority:
+          type: string
+          description: 'Приоритет обращения: low, normal, high или urgent.'
+          default: normal
+        body:
+          type: string
+          default: ''
+          maxLength: 4000
+        consentToTicketSharing:
+          type: boolean
+        files:
+          type: array
+          items:
+            type: string
+            format: uri
+      required:
+      - category
+      - consentToTicketSharing
+      - requestId
+      - subject
     TelephonyEnum:
       enum:
       - later
@@ -10127,6 +12720,44 @@ components:
         * `forwarding` - forwarding
         * `platform_number` - platform_number
         * `sip` - sip
+    TenantAnalyticsReportOutput:
+      type: object
+      properties:
+        filters:
+          $ref: '#/components/schemas/AnalyticsFiltersOutput'
+        timezone:
+          type: string
+        branches:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsOptionOutput'
+        employees:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsOptionOutput'
+        sections:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsSectionOutput'
+        trend:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsDailyOutput'
+        unavailable:
+          type: string
+        grains:
+          type: array
+          items:
+            type: string
+      required:
+      - branches
+      - employees
+      - filters
+      - grains
+      - sections
+      - timezone
+      - trend
+      - unavailable
     TokenInput:
       type: object
       properties:

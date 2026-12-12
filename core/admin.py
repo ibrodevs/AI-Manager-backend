@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.contrib.auth.models import Group
 from django.db import transaction
 from . import models as m
 from .platform_admin_scope import AuditedTenantAdmin
@@ -15,11 +16,24 @@ class PlatformAdmin(AuditedTenantAdmin):
         return request.user.is_superuser
 
     def has_change_permission(self, request, obj=None):
-        return request.user.is_superuser
+        return False
 
 
 
 class ReadonlyAdmin(PlatformAdmin):
+    def get_readonly_fields(self, request, obj=None):
+        if self.model is m.Company:
+            return ("id", "name", "sphere", "status", "created_at")
+        return ("id", "role", "created_at", "disabled_at", "removed_at")
+
+    def get_fields(self, request, obj=None):
+        return self.get_readonly_fields(request, obj)
+
+    def get_list_display(self, request):
+        if self.model is m.Company:
+            return ("id", "name", "status")
+        return ("id", "role", "disabled_at")
+
     def has_change_permission(self, request, obj=None):
         return False
 
@@ -30,16 +44,7 @@ class ReadonlyAdmin(PlatformAdmin):
         return False
 
 
-for model in [
-    m.Resource,
-    m.Ticket,
-    m.Subscription,
-    m.Invoice,
-    m.Moderation,
-    m.Integration,
-]:
-    admin.site.register(model, PlatformAdmin)
-for model in [m.Company, m.Membership, m.Branch, m.Audit, m.Questionnaire, m.Outbox]:
+for model in [m.Company, m.Membership]:
     admin.site.register(model, ReadonlyAdmin)
 
 # The platform console also requires TOTP. Enrol superusers with enrol_mfa.
@@ -48,6 +53,11 @@ from django.contrib.admin.forms import AdminAuthenticationForm
 from django.contrib.auth import get_user_model
 from rest_framework.exceptions import Throttled
 from .identity import admin_session_is_current, confirm_totp, reserve
+
+# Directory and role mutations must pass the audited reason-aware API.
+for managed in (get_user_model(), Group):
+    if admin.site.is_registered(managed):
+        admin.site.unregister(managed)
 
 
 class MFAAdminForm(AdminAuthenticationForm):
@@ -85,21 +95,3 @@ admin.site.has_permission = lambda request: (
     _original_has_permission(request)
     and admin_session_is_current(request)
 )
-
-
-def record_admin_change(self, request, obj, message):
-    company_id = (
-        obj.pk if isinstance(obj, m.Company) else getattr(obj, "company_id", None)
-    )
-    if company_id:
-        m.Audit.objects.create(
-            company_id=company_id,
-            actor_name=f"Платформа: {request.user.username}",
-            action="platform.change",
-            entity=f"{obj._meta.label}:{obj.pk}",
-            detail=str(message)[:2000],
-        )
-    return super(PlatformAdmin, self).log_change(request, obj, message)
-
-
-PlatformAdmin.log_change = record_admin_change

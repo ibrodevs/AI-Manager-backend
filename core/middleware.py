@@ -26,19 +26,10 @@ class TenantMiddleware:
             return self.get_response(request)
         with transaction.atomic():
             # Default deny. API sets company only after verified membership.
-            from .identity import admin_session_is_current
-
             with connection.cursor() as cursor:
-                cursor.execute("SELECT set_config('app.company_id', '', true), set_config('app.user_id', '', true)")
-                cursor.execute(
-                    "SELECT set_config('app.platform_admin', %s, true)",
-                    [
-                        "true"
-                        if request.path.startswith("/admin/")
-                        and admin_session_is_current(request)
-                        else "false"
-                    ],
-                )
+                cursor.execute("SELECT set_config('app.company_id', '', true), "
+                               "set_config('app.user_id', '', true), "
+                               "set_config('app.platform_admin', 'false', true)")
             return self.get_response(request)
 
 

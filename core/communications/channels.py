@@ -112,6 +112,8 @@ class Connection(APIView):
     def put(self,request,provider):
         ctx=manage(request,True)
         if provider not in PROVIDERS: raise NotFound()
+        from ..platform5.plans_guard import ensure_capability
+        ensure_capability(ctx.company.pk,"channels",provider)
         data=ConnectionInput(data=request.data)
         data.is_valid(raise_exception=True)
         cfg=dict(data.validated_data)
@@ -296,6 +298,12 @@ def channel_send_enabled(company_id,channel):
 def prepare_dispatch(job,message,files):
     set_tenant(job.company_id)
     channel=message.conversation.channel
+    from ..platform5.plans_guard import PlanDenied, ensure_capability
+    try:
+        ensure_capability(job.company_id,"channels",channel,lock=False)
+        ensure_capability(job.company_id,"features","inbox",lock=False)
+    except PlanDenied:
+        return Outcome.blocked("plan_channel_unavailable")
     if not approved(channel): return Outcome.blocked("provider_unapproved")
     if message.company_id!=job.company_id or message.conversation.company_id!=job.company_id or message.direction!="out" or message.author!="operator":
         return Outcome.blocked("manual_scope_required")

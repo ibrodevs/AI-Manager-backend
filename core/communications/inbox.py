@@ -60,6 +60,10 @@ def member_record(company_id, user_id):
 @transaction.atomic
 def start_thread(company_id, channel, external_thread_id):
     active_company(company_id, lock=True)
+    from ..platform5.plans_guard import ensure_capability, ensure_limit
+    entitlement=ensure_capability(company_id,"features","widget" if channel=="widget" else "inbox",lock=False)
+    if entitlement:
+        ensure_capability(company_id,"channels",channel,lock=False)
     ident = norm_id(external_thread_id)
     if channel not in CHANNELS:
         raise ValidationError("Неизвестный канал.")
@@ -68,6 +72,8 @@ def start_thread(company_id, channel, external_thread_id):
         return row.conversation
     conv = m.Conversation.objects.filter(company_id=company_id, channel=channel, external_id=ident).order_by("-created_at").first()
     if conv is None:
+        if entitlement:
+            ensure_limit(company_id,"dialogs",lock=False,access=entitlement)
         conv = m.Conversation.objects.create(company_id=company_id, channel=channel, external_id=ident, needs_human=True)
     InboxThread.objects.create(company_id=company_id, conversation=conv, channel=channel, thread_key=ident,
                               last_activity_at=conv.last_message_at)
@@ -337,6 +343,9 @@ def staff_reply(c, conv, candidate, body="", uploads=(), *, require_transport=Fa
         if previous.fingerprint!=fingerprint(body,files):
             raise Conflict("Эта отправка уже сохранена с другим содержимым.")
         return previous.message,False
+    from ..platform5.plans_guard import ensure_capability
+    ensure_capability(conv.company_id,"features","inbox")
+    ensure_capability(conv.company_id,"channels",conv.channel,lock=False)
     before=(conv.state,conv.assignee_id)
     conv.assignee=c.user
     conv.state="operator"

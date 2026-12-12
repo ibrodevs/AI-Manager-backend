@@ -234,6 +234,9 @@ class WizardView(APIView):
             ctx.company.save(update_fields=list(company_fields))
             s.audit(ctx, "onboarding.company.update", ctx.company.pk, after={"fields":list(company_fields)})
         if "assistant" in data:
+            from .platform5.plans_guard import ensure_capability
+            if data["assistant"]["mode"]!="off":
+                ensure_capability(ctx.company.pk,"assistantModes",data["assistant"]["mode"],lock=False)
             current = latest_configuration(ctx.company)
             if not current or current.configuration != data["assistant"]:
                 version = current.version + 1 if current else 1
@@ -277,6 +280,10 @@ class SubmitView(APIView):
             raise Conflict()
         if ctx.company.status not in {"onboarding","moderation"} or (existing and existing.status not in {"needs_changes","changes_requested"}):
             raise Conflict("Текущий статус компании не позволяет снова отправить анкету.")
+        from .platform5.moderation_models import ModerationReviewEvent
+        previous=ModerationReviewEvent.objects.filter(company=ctx.company).order_by("-revision").first()
+        if previous and previous.state=="changes_requested" and previous.event!="corrected":
+            raise Conflict("Сначала опишите исправления в разделе Модерация.")
         state = resolved_state(ctx,draft)
         missing = {str(row["step"]):[x["label"] for x in row["missing"]] for row in state["steps"][:10] if row["missing"]}
         if missing:
@@ -288,6 +295,8 @@ class SubmitView(APIView):
         draft.submitted_at = timezone.now()
         draft.revision += 1
         draft.save(update_fields=["current_step","submitted_at","revision","updated_at"])
+        from .platform5.moderation import enrol_submission
+        enrol_submission(ctx.company,ctx.user,review)
         s.audit(ctx, "onboarding.submit", review.pk, after={
             "manualReview":True, "sensitiveSphere":ctx.company.sphere in SENSITIVE,
             "knowledgeVersion":state["counts"]["knowledgeVersion"],

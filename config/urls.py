@@ -13,6 +13,7 @@ urlpatterns = [
     path("api/v1/auth/google/complete/", google_oauth.GoogleComplete.as_view()),
     path("api/v1/auth/", include("core.identity_urls")),
     path("api/v1/org/", include("core.organization_urls")),
+    path("api/v1/platform-management/", include("core.platform5.urls")),
     path("api/v1/platform/me/", platform_access.PlatformMe.as_view()),
     path("api/v1/platform/staff/<int:user_id>/departments/", platform_access.StaffDepartments.as_view()),
     path("api/v1/business/onboarding/", include("core.business_onboarding_urls")),

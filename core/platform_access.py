@@ -53,6 +53,7 @@ def set_departments(actor, verified, user_id, roles):
 
 
 class DepartmentInput(serializers.Serializer):
+    reason = serializers.CharField(min_length=8, max_length=150)
     roles = serializers.ListField(child=serializers.ChoiceField(choices=tuple(DEPARTMENTS)), allow_empty=True, max_length=5)
 
 
@@ -72,8 +73,13 @@ class PlatformMe(APIView):
 
 class StaffDepartments(APIView):
     @extend_schema(request=DepartmentInput, responses=PlatformMeOutput, tags=["Platform staff"])
+    @transaction.atomic
     def put(self, request, user_id: int):
-        require_platform_owner(request.user, getattr(request.auth, "mfa_verified", False))
+        from .platform5.access import require_internal
+        from .platform5.access_views import change_roles
+
+        # Keep the old URL during transition, but never the old reason-free privilege.
         s = DepartmentInput(data=request.data); s.is_valid(raise_exception=True)
-        roles = set_departments(request.user, True, user_id, s.validated_data["roles"])
+        actor = require_internal(request, "account.roles", reason=s.validated_data["reason"])
+        roles = change_roles(actor, user_id, s.validated_data["roles"])
         return Response({"roles": roles, "tenantAccessGranted": False})
