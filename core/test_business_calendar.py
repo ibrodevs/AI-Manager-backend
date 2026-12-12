@@ -206,3 +206,11 @@ class BusinessCalendarTests(TestCase):
             late_move = self.client.patch(uri, {"startsAt":self.start(14).isoformat()}, format="json")
             self.assertEqual(late_move.status_code, 400, late_move.data)
         self.assertEqual(m.Appointment.objects.get(pk=uid).status,"held")
+
+    def test_historical_pair_schedule_is_not_treated_as_closed(self):
+        self.branch.hours = {self.active_day: [["09:00", "11:00"]]}
+        self.branch.save(update_fields=["hours"])
+        self.assertIn("10:00", self.times(self.query()))
+        self.assertNotIn("11:00", self.times(self.query()))
+        entry = self.make()
+        self.assertEqual(entry.status_code, 201, entry.data)

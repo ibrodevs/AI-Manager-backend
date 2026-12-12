@@ -11,6 +11,7 @@ urlpatterns = [
     path("published/", kb.Published.as_view()),
     path("questionnaire/", kb.QuestionnaireTransfer.as_view()),
     path("questionnaire/applicability/", kb.Applicability.as_view()),
+    path("staff/<uuid:staff_id>/transfer/", kb.StaffTransfer.as_view()),
     path("history/", kb.History.as_view()),
     path("compare/<int:version>/", kb.Compare.as_view()),
 ]

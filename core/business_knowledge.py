@@ -3,6 +3,7 @@ import copy
 import re
 from decimal import Decimal, InvalidOperation
 from datetime import date
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db import transaction
 from django.utils import timezone
@@ -30,6 +31,42 @@ SPHERE_KEYS = {
     "polyclinic":{"districts","ticket_release","clinicians","coverage","documents","home_visits","certificates"},
     "service":{"coverage_area","travel_fee","urgent_visits","work_warranty"}, "other":set(),
 }
+
+
+PROMOTION_WINDOWS = "_promotionWindows"
+STAFF_TRANSFER = "_staffTransfer"
+
+
+def promo_period(raw):
+    parsed = re.fullmatch(r"(\d{4}-\d{2}-\d{2})\s+(?:—|–|до)\s+(\d{4}-\d{2}-\d{2})", raw) if isinstance(raw,str) else None
+    if parsed:
+        try:
+            start,end = map(date.fromisoformat, parsed.groups())
+            if start <= end:
+                return start,end
+        except ValueError:
+            pass
+    return None
+
+
+def promo_visible(raw, today):
+    period=promo_period(raw)
+    return bool(period and period[0]<=today<=period[1])
+
+
+def company_date(company):
+    try:
+        zone=ZoneInfo(company.timezone)
+    except ZoneInfoNotFoundError:
+        zone=ZoneInfo("UTC")
+    return timezone.localdate(timezone=zone)
+
+
+def staff_snapshot(ctx, fields):
+    saved=fields.get(STAFF_TRANSFER) or {}
+    return [{"staffId":str(staff.pk),"name":staff.name,**saved[str(staff.pk)]}
+            for staff in m.Staff.objects.filter(company=ctx.company,pk__in=list(saved))
+            if isinstance(saved.get(str(staff.pk)),dict) and saved[str(staff.pk)].get("enabled")]
 
 
 def mask_contacts(text):
@@ -68,14 +105,8 @@ def filled(value):
 def contradictions(state):
     items=[]
     fields = state["fields"]
-    if fields.get("promo.text") and fields.get("promo.dates"):
-        dates = re.fullmatch(r"(\d{4}-\d\d-\d\d)\s+(?:—|–|до)\s+(\d{4}-\d\d-\d\d)", fields["promo.dates"])
-        if dates:
-            try:
-                a,b = map(date.fromisoformat, dates.groups())
-                if a>b: items.append("Дата окончания акции раньше её начала.")
-            except ValueError:
-                items.append("Некорректная дата акции.")
+    if filled(fields.get("promo.text")) and not promo_period(fields.get("promo.dates")):
+        items.append("Для акции укажите корректный период: дата начала и дата окончания.")
     required=fields.get("client.required", "")
     never=fields.get("client.never", "")
     terms=lambda value: set(re.sub(r"\s+"," ",x).strip().casefold() for x in (value if isinstance(value,list) else str(value).splitlines()) if isinstance(x,str) and x.strip())
@@ -108,12 +139,13 @@ def contradictions(state):
     return list(dict.fromkeys(items))[:25]
 
 
-def serialized_entry(obj):
+def serialized_entry(obj, periods=None):
     return {
         "id":str(obj.pk), "kind":obj.kind, "title":obj.title, "category":obj.category,
         "tags":obj.tags, "body":obj.body, "assistantAllowed":obj.assistant_allowed,
         "status":obj.status, "sourceName":obj.source_name, "sourceKind":obj.source_kind,
         "archived":obj.archived_at is not None, "updatedAt":obj.updated_at.isoformat(),
+        "promotionPeriod":(periods or {}).get(str(obj.pk)) if obj.kind=="promotion" else None,
     }
 
 
@@ -129,7 +161,10 @@ def configured_index(entries):
 
 def knowledge_snapshot(ctx):
     rows = KnowledgeEntry.objects.filter(company=ctx.company, archived_at=None, deleted_at=None, status="ready", assistant_allowed=True).order_by("pk")[:MAX_ENTRIES]
-    entries=[serialized_entry(obj) for obj in rows]
+    periods=s.draft(ctx.company).fields.get(PROMOTION_WINDOWS,{})
+    entries=[serialized_entry(obj,periods) for obj in rows
+             if obj.kind!="promotion" or promo_period(periods.get(str(obj.pk)))]
+
     if sum(len(value["body"]) for value in entries) > 1_000_000:
         raise ValidationError("Суммарный текст публикуемых записей не должен превышать 1 млн символов.")
     return {"entries":entries, "fragments":configured_index(entries)}
@@ -138,14 +173,23 @@ def knowledge_snapshot(ctx):
 def allowed_snapshot(q):
     src = q.snapshot or {}
     public_keys = set(fields_by_key()) - {"company.requisites", "examples.files", "examples.negative"}
+    today = company_date(q.company)
+    fields = dict(src.get("fields") or {})
+    if not promo_visible(fields.get("promo.dates"),today):
+        for key in ("promo.text","promo.dates","promo.discounts"):
+            fields.pop(key,None)
+    knowledge=src.get("knowledge") or {}
+    entries=[entry for entry in knowledge.get("entries",[]) if entry.get("kind")!="promotion" or promo_visible(entry.get("promotionPeriod"), today)]
+    ids={entry["id"] for entry in entries}
     return {
         "version":q.version,
         "publishedAt":q.published_at,
-        "fields":{k: v for k,v in (src.get("fields") or {}).items() if k in public_keys},
+        "fields":{k: v for k,v in fields.items() if k in public_keys},
         "services":[{k:row[k] for k in ["name","description","priceType","priceMin","priceMax","currency","durationMin","synonyms","knowledgeDetails"] if k in row} for row in src.get("services",[])],
         "faq":[{k:row[k] for k in ["question","shortAnswer","longAnswer","synonyms"] if k in row} for row in src.get("faq",[])],
         "branches":[{k:row[k] for k in ["name","address","landmarks","hours","phones"] if k in row} for row in src.get("branches",[]) if not row.get("archivedAt")],
-        "knowledge":src.get("knowledge",{"entries":[],"fragments":[]}),
+        "staffTransfer":src.get("staffTransfer",[]),
+        "knowledge":{"entries":entries,"fragments":[item for item in knowledge.get("fragments",[]) if item.get("sourceId") in ids]},
     }
 
 
@@ -166,6 +210,7 @@ class EntryInput(serializers.Serializer):
     tags=serializers.ListField(child=serializers.CharField(max_length=40), max_length=12, required=False)
     body=serializers.CharField(max_length=MAX_TEXT, required=False, allow_blank=True)
     assistantAllowed=serializers.BooleanField(required=False)
+    promotionPeriod=serializers.CharField(max_length=32,required=False,allow_blank=True)
 
 
 class FileInput(serializers.Serializer):
@@ -207,8 +252,23 @@ def save_entry(ctx, attrs, obj=None, *, source=None):
         raise ValidationError("Не более 300 записей базы знаний.")
     if obj is None:
         obj=KnowledgeEntry(company=ctx.company)
+    period=attrs.pop("promotionPeriod",None)
     for name,v in attrs.items():
         setattr(obj, "assistant_allowed" if name=="assistantAllowed" else name, v)
+    obj._promotion_periods = {}
+    if obj.kind=="promotion":
+        draft=s.draft(ctx.company)
+        periods=draft.fields.get(PROMOTION_WINDOWS,{})
+        if period is not None:
+            canonical=promo_period(period)
+            if not canonical:
+                raise ValidationError("Укажите корректные даты начала и окончания акции.")
+            periods[str(obj.pk)]=" — ".join(value.isoformat() for value in canonical)
+            draft.fields[PROMOTION_WINDOWS]=periods
+            draft.save(update_fields=["fields"])
+        elif obj.assistant_allowed and not promo_period(periods.get(str(obj.pk))):
+            raise ValidationError("Перед включением для ассистента укажите даты акции.")
+        obj._promotion_periods = periods
     if obj.kind == "dialogue":
         obj.title=mask_contacts(obj.title)
         obj.body=mask_contacts(obj.body)
@@ -221,6 +281,10 @@ def save_entry(ctx, attrs, obj=None, *, source=None):
     obj.save()
     s.audit(ctx,"kb.catalogue.save",obj.pk)
     return obj
+
+
+def saved_entry(obj):
+    return serialized_entry(obj,getattr(obj,"_promotion_periods",None))
 
 
 class Entries(APIView):
@@ -246,13 +310,14 @@ class Entries(APIView):
         except ValueError:
             raise ValidationError("Неверная страница.")
         offset=(page-1)*25
-        return Response({"items":[serialized_entry(x) for x in items[offset:offset+25]],"page":page,"next":page+1 if len(items)>offset+25 else None,"count":len(items)})
+        periods=s.draft(ctx.company).fields.get(PROMOTION_WINDOWS,{})
+        return Response({"items":[serialized_entry(x,periods) for x in items[offset:offset+25]],"page":page,"next":page+1 if len(items)>offset+25 else None,"count":len(items)})
 
     @extend_schema(request=EntryInput,responses={201:OpenApiTypes.OBJECT})
     @transaction.atomic
     def post(self,request):
         ctx=ctx_for(request,edit=True)
-        return Response(serialized_entry(save_entry(ctx,validated(EntryInput,request.data))),status=201)
+        return Response(saved_entry(save_entry(ctx,validated(EntryInput,request.data))),status=201)
 
 
 class Entry(APIView):
@@ -263,7 +328,7 @@ class Entry(APIView):
         m.Company.objects.select_for_update().get(pk=c.company.pk)
         obj=s.obj(c,KnowledgeEntry,entry_id)
         if obj.deleted_at or obj.archived_at: raise NotFound()
-        return Response(serialized_entry(save_entry(c,validated(EntryInput,request.data,partial=True),obj)))
+        return Response(saved_entry(save_entry(c,validated(EntryInput,request.data,partial=True),obj)))
 
     @extend_schema(responses={204:None})
     @transaction.atomic
@@ -275,6 +340,11 @@ class Entry(APIView):
         obj.deleted_at=timezone.now()
         obj.assistant_allowed=False
         obj.save(update_fields=["deleted_at","assistant_allowed","updated_at"])
+        if obj.kind=="promotion":
+            draft=s.draft(c.company)
+            if periods:=draft.fields.get(PROMOTION_WINDOWS):
+                periods.pop(str(obj.pk),None)
+                draft.save(update_fields=["fields"])
         s.audit(c,"kb.catalogue.delete",obj.pk)
         return Response(status=204)
 
@@ -315,7 +385,7 @@ class Upload(FileView):
         source=extract(attrs.pop("file"))
         attrs["title"]=attrs.get("title") or source["name"]
         attrs["body"]=source["text"]
-        return Response(serialized_entry(save_entry(c,attrs,source=source)),status=201)
+        return Response(saved_entry(save_entry(c,attrs,source=source)),status=201)
 
 
 class ImportServices(FileView):
@@ -384,6 +454,11 @@ def validate_field(key, value):
     if not field: raise ValidationError("Неизвестное поле анкеты.")
     if value in [None,""]: return None
     kind=field["kind"]
+    if key=="promo.dates":
+        period=promo_period(value)
+        if not period:
+            raise ValidationError("Укажите даты в формате ГГГГ-ММ-ДД — ГГГГ-ММ-ДД.")
+        return " — ".join(item.isoformat() for item in period)
     if kind=="hours":
         if not isinstance(value,dict): raise ValidationError("Неверный график.")
         for day,ranges in value.items():
@@ -474,3 +549,33 @@ class QuestionnaireTransfer(APIView):
         q.save(update_fields=["fields"])
         s.audit(c,"kb.questionnaire.import","questionnaire",after={"fields":sorted(k for k in set(old)|set(q.fields) if old.get(k)!=q.fields.get(k))})
         return Response(s.kb_state(c))
+
+
+class StaffTransferInput(serializers.Serializer):
+    enabled=serializers.BooleanField()
+    phone=serializers.CharField(max_length=32,required=False,allow_blank=True)
+    hours=serializers.DictField(required=False)
+
+
+class StaffTransfer(APIView):
+    @extend_schema(request=StaffTransferInput,responses=OpenApiTypes.OBJECT)
+    @transaction.atomic
+    def put(self,request,staff_id):
+        ctx=ctx_for(request,edit=True)
+        m.Company.objects.select_for_update().get(pk=ctx.company.pk)
+        staff=s.obj(ctx,m.Staff,staff_id)
+        supplied=validated(StaffTransferInput,request.data)
+        value={"enabled":False}
+        if supplied["enabled"]:
+            phone=s.phone(supplied.get("phone",""))
+            hours=validate_field("branch.hours",supplied.get("hours"))
+            if not phone or not filled(hours):
+                raise ValidationError("Укажите номер и отдельные часы для переадресации.")
+            value={"enabled":True,"phone":phone,"hours":hours}
+        draft=s.draft(ctx.company)
+        by_staff=draft.fields.get(STAFF_TRANSFER,{})
+        by_staff[str(staff.pk)]=value
+        draft.fields[STAFF_TRANSFER]=by_staff
+        draft.save(update_fields=["fields"])
+        s.audit(ctx,"kb.staff.transfer",staff.pk,after={"enabled":value["enabled"]})
+        return Response(value)

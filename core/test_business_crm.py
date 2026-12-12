@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 
 from . import models as m
 from .auth import issue_session
-from .business_crm_models import CRMContactProfile, CRMContactNote
+from .business_crm_models import CRMContactProfile, CRMContactNote, CRMStatusConfig
 from .middleware import set_tenant
 
 P = "/api/v1/business/crm/"
@@ -226,3 +226,60 @@ class BusinessCRMTests(TestCase):
         self.assertEqual(self.patch(self.owner_api,"statuses/",{"labels":{"scheduled":"В расписании"}}).status_code,200)
         self.assertEqual(self.staff_api.get(P+"statuses/").data["labels"]["scheduled"],"В расписании")
         self.assertEqual(self.other_api.get(P+"statuses/").data["labels"]["scheduled"],"Запланирована")
+
+    def test_owner_configures_tenant_workflow_and_all_manual_status_paths_enforce_it(self):
+        set_tenant(self.company.pk)
+        cfg = CRMStatusConfig.objects.create(company=self.company, labels={"new":"Входящая"})
+        default = self.staff_api.get(P+"statuses/").data
+        self.assertEqual(default["labels"]["new"],"Входящая")
+        self.assertIn("closed",default["transitions"]["new"])
+        edges = {
+            "new":["in_progress"],
+            "in_progress":["awaiting_reply","scheduled","cancelled"],
+            "awaiting_reply":["in_progress","cancelled"],
+            "scheduled":["completed"],
+            "completed":["closed"],
+            "cancelled":[],
+            "closed":[],
+        }
+        self.assertEqual(self.patch(self.admin_api,"statuses/",{"transitions":edges}).status_code,403)
+        bad = {**edges, "scheduled":[]}
+        self.assertEqual(self.patch(self.owner_api,"statuses/",{"transitions":bad}).status_code,400)
+        saved = self.patch(self.owner_api,"statuses/",{"transitions":edges})
+        self.assertEqual(saved.status_code,200,saved.data)
+        self.assertEqual(saved.data["labels"]["new"],"Входящая")
+        self.assertEqual(saved.data["transitions"],edges)
+        set_tenant(self.company.pk)
+        cfg.refresh_from_db()
+        self.assertEqual(cfg.labels["version"],1)
+        audit = m.Audit.objects.get(company=self.company, action="lead.status_config")
+        self.assertIn("closed",audit.before["transitions"]["new"])
+        self.assertEqual(audit.after["transitions"]["new"],["in_progress"])
+        self.assertIn("closed",self.other_api.get(P+"statuses/").data["transitions"]["new"])
+
+        contact = self.contact(self.staff_api,"Workflow fixture")
+        lead = self.lead(self.staff_api,"Workflow transition",contact)
+        path = f"leads/{lead['id']}/"
+        self.assertEqual(self.patch(self.staff_api,path,{"status":"closed"}).status_code,409)
+        self.assertEqual(self.staff_api.post("/api/v1/commands/updateLead/",
+            {"args":[lead["id"],{"status":"won"}]},format="json").status_code,409)
+        self.assertEqual(self.staff_api.get(P+path).data["status"],"new")
+        ok = self.staff_api.post("/api/v1/commands/updateLead/",
+            {"args":[lead["id"],{"status":"in_progress"}]},format="json")
+        self.assertEqual(ok.status_code,200,ok.data)
+        self.assertEqual(self.patch(self.staff_api,path,{"status":"scheduled"}).status_code,200)
+        self.assertEqual(self.patch(self.staff_api,path,{"status":"completed"}).status_code,200)
+        self.assertEqual(self.staff_api.post("/api/v1/commands/updateLead/",
+            {"args":[lead["id"],{"status":"won"}]},format="json").status_code,200)
+        self.assertEqual(self.staff_api.get(P+path).data["status"],"closed")
+        self.assertEqual(self.patch(self.staff_api,path,{"status":"new"}).status_code,409)
+        self.assertEqual(self.patch(self.owner_api,"statuses/",{"labels":{"scheduled":"В календаре"}}).data["transitions"],edges)
+
+    def test_workflow_rejects_reachable_nonterminal_dead_end(self):
+        from rest_framework.exceptions import ValidationError
+        from .business_crm import all_transitions, validate_transitions
+
+        with self.assertRaisesMessage(ValidationError, "Из каждого статуса должен существовать путь"):
+            graph=all_transitions()
+            graph["awaiting_reply"]=[]
+            validate_transitions(graph)

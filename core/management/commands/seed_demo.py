@@ -48,6 +48,10 @@ class Command(BaseCommand):
             for b in BLOCKS
             for f in b["fields"]
         }
+        # No ongoing promotion is part of this local fixture. Arbitrary prose
+        # is not a valid promotion window and must never appear as an active offer.
+        fields.pop("promo.text", None)
+        fields.pop("promo.dates", None)
         hours = {
             day: [["09:00", "19:00"]]
             for day in ["mon", "tue", "wed", "thu", "fri", "sat"]

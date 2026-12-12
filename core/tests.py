@@ -66,6 +66,8 @@ class BusinessAPITests(TestCase):
             for b in BLOCKS
             for f in b["fields"]
         }
+        fields.pop("promo.text",None)
+        fields.pop("promo.dates",None)
         fields.update(
             {
                 "company.name": "Тест",

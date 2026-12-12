@@ -85,8 +85,23 @@ def day_windows(pattern, day):
         return []
     raw = pattern.get(WEEK[day.weekday()], [])
     try:
-        return [(time.fromisoformat(span["start"]), time.fromisoformat(span["end"]))
-                for span in raw if span["start"] < span["end"]]
+        parsed = []
+        if not isinstance(raw, list):
+            return parsed
+        for span in raw:
+            # Historical questionnaire/demo schedules used [start, end];
+            # typed org schedules store the equivalent {start, end}.
+            if isinstance(span, dict):
+                left, right = span["start"], span["end"]
+            elif isinstance(span, (list, tuple)) and len(span) == 2:
+                left, right = span
+            else:
+                return []
+            a, b = time.fromisoformat(left), time.fromisoformat(right)
+            if a.tzinfo is not None or b.tzinfo is not None or a >= b:
+                return []
+            parsed.append((a, b))
+        return parsed
     except (ValueError, TypeError, KeyError):
         # Historical invalid data must not open a shift.
         return []

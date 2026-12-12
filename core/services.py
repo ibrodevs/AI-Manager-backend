@@ -242,7 +242,7 @@ def kb_state(ctx):
         published=meta(published) if published else None,
         versions=[meta(v) for v in versions],
         fields=q.fields,
-        sphere=sphere, mode=mode, notApplicable=not_applicable, blockProgress=progress_by_block,
+        sphere=sphere, mode=mode, staffTransfer=q.fields.get(kb.STAFF_TRANSFER,{}), notApplicable=not_applicable, blockProgress=progress_by_block,
         fieldSources={k: "manual" for k in q.fields},
         changedSincePublish=[
             k for k in set(q.fields) | set(old) if q.fields.get(k) != old.get(k)
@@ -267,6 +267,8 @@ def required_missing(state, mode="leads"):
         for f in kb.scope_fields(b,values,state.get("sphere","other")):
             if kb.is_required(f,values,mode) and not kb.filled(values.get(f["key"])):
                 missing.append(f["key"])
+    if kb.filled(values.get("promo.text")) and not kb.promo_period(values.get("promo.dates")) and "promo.dates" not in missing:
+        missing.append("promo.dates")
     services = [row for row in state.get("services",[]) if row.get("active",True) and row.get("name","").strip()]
     if not services:
         missing.append("services")
@@ -295,7 +297,7 @@ def publish(ctx, rollback=None):
         )
         if not old:
             raise NotFound("Версия не найдена.")
-        q.fields = old.fields
+        q.fields = {**old.fields, **{key:value for key,value in q.fields.items() if key in {kb.PROMOTION_WINDOWS,kb.STAFF_TRANSFER}}}
         q.snapshot = deepcopy(old.snapshot)
         q.completeness = old.completeness
         # Restore the published content, not operational data. Resurrecting
@@ -317,6 +319,7 @@ def publish(ctx, rollback=None):
         q.snapshot["services"] = [x for x in state["services"] if x["active"]]
         q.snapshot["faq"] = [x for x in state["faq"] if x["active"]]
         q.snapshot["knowledge"] = kb.knowledge_snapshot(ctx)
+        q.snapshot["staffTransfer"] = kb.staff_snapshot(ctx,q.fields)
     q.snapshot["publication"] = {"author":ctx.user.get_full_name() or ctx.user.email,"restoredFrom":rollback}
     m.Questionnaire.objects.filter(company=ctx.company, status="published").update(
         status="archived"
@@ -423,6 +426,10 @@ def update_lead(ctx, id, patch):
             raise PermissionDenied("Менеджер может менять только статус своей заявки.")
         if patch["status"] == "lost" and not patch.get("lostReason"):
             raise ValidationError({"lostReason": "Укажите причину отказа."})
+    if "status" in patch:
+        from .business_crm import enforce_legacy_lead_transition
+
+        enforce_legacy_lead_transition(ctx, lead, patch["status"])
     before = serialize(lead)
     patch = patch.copy()
     if patch.get("status") in ["won", "lost"]:

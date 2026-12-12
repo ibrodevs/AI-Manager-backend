@@ -124,6 +124,44 @@ class BusinessKnowledgeTests(TestCase):
         self.assertEqual(result.status_code,201,result.data)
         self.assertEqual(m.Service.objects.get().price_min,1250)
 
+    def test_promotion_windows_and_staff_transfer_published_scope(self):
+        from datetime import date
+        from unittest.mock import patch
+        self.complete()
+        staff=m.Staff.objects.create(company=self.company,name="Синтетический сотрудник",hours={"mon":[["09:00","17:00"]]})
+        transfer=BASE+f"staff/{staff.pk}/transfer/"
+        value={"enabled":True,"phone":"+996555900123","hours":{"thu":[["11:00","13:00"]]}}
+        self.assertEqual(self.foreign.put(transfer,value,format="json").status_code,404)
+        self.assertEqual(self.client.put(transfer,{"enabled":True,"phone":"+996555900123"},format="json").status_code,400)
+        self.assertEqual(self.client.put(transfer,{**value,"hours":{"thu":[["11:00","13:00"],["12:00","14:00"]]}},format="json").status_code,400)
+        self.assertEqual(self.client.put(transfer,value,format="json").data,value)
+        self.assertEqual(self.client.get("/api/v1/read/getQuestionnaire/").data["staffTransfer"][str(staff.pk)],value)
+        staff.refresh_from_db()
+        self.assertEqual(staff.hours,{"mon":[["09:00","17:00"]]})
+        doc={"kind":"promotion","title":"Тестовая акция","body":"Только в даты","assistantAllowed":True}
+        self.assertEqual(self.client.post(BASE+"entries/",doc,format="json").status_code,400)
+        self.assertEqual(self.client.post(BASE+"entries/",{**doc,"promotionPeriod":"2026-02-30 — 2026-03-02"},format="json").status_code,400)
+        self.assertEqual(self.client.post(BASE+"entries/",{**doc,"promotionPeriod":"2026-03-02 — 2026-02-28"},format="json").status_code,400)
+        result=self.client.post(BASE+"entries/",{**doc,"promotionPeriod":"2026-02-01 — 2026-03-02"},format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        self.assertEqual(self.client.post(BASE+"questionnaire/",{"fields":{"promo.text":"Срок ограничен","promo.dates":"в феврале"}},format="json").status_code,400)
+        self.assertEqual(self.client.post(BASE+"questionnaire/",{"fields":{"promo.text":"Срок ограничен","promo.dates":"2026-02-01 — 2026-03-02"}},format="json").status_code,200)
+        self.publish()
+        with patch("core.business_knowledge.company_date",return_value=date(2026,2,20)):
+            public=self.client.get(BASE+"published/").data
+            self.assertEqual(public["fields"]["promo.text"],"Срок ограничен")
+            self.assertEqual(public["knowledge"]["entries"][0]["id"],result.data["id"])
+            self.assertEqual(public["staffTransfer"][0]["hours"],value["hours"])
+        for absent in (date(2026,1,31),date(2026,3,3)):
+            with patch("core.business_knowledge.company_date",return_value=absent):
+                public=self.client.get(BASE+"published/").data
+                self.assertNotIn("promo.text",public["fields"])
+                self.assertEqual(public["knowledge"],{"entries":[],"fragments":[]})
+        self.assertEqual(self.client.put(transfer,{"enabled":False},format="json").data,{"enabled":False})
+        self.assertEqual(self.client.get(BASE+"published/").data["staffTransfer"][0]["phone"],value["phone"])
+        self.publish()
+        self.assertEqual(self.client.get(BASE+"published/").data["staffTransfer"],[])
+
     def test_pdf_docx_xlsx_offline_parsers(self):
         docx=zipped("word/document.xml",b'<w:document xmlns:w="urn:word"><w:body><w:p><w:r><w:t>Local documentation</w:t></w:r></w:p></w:body></w:document>')
         xlsx=zipped("xl/worksheets/sheet1.xml",b'<worksheet><sheetData><row><c r="A1" t="inlineStr"><is><t>Title</t></is></c><c r="B1" t="inlineStr"><is><t>Price</t></is></c></row><row><c r="A2" t="inlineStr"><is><t>Entry</t></is></c><c r="B2"><v>23</v></c></row></sheetData></worksheet>')

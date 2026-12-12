@@ -1968,8 +1968,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: {}
+                $ref: '#/components/schemas/CRMStatusOutput'
           description: ''
     patch:
       operationId: api_v1_business_crm_statuses_partial_update
@@ -1993,8 +1992,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: {}
+                $ref: '#/components/schemas/CRMStatusOutput'
           description: ''
   /api/v1/business/knowledge/compare/{version}/:
     get:
@@ -2279,6 +2277,40 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/MappingUpload'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/business/knowledge/staff/{staff_id}/transfer/:
+    put:
+      operationId: api_v1_business_knowledge_staff_transfer_update
+      parameters:
+      - in: path
+        name: staff_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffTransferInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffTransferInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffTransferInput'
         required: true
       security:
       - BearerAuth: []
@@ -5407,6 +5439,24 @@ components:
           maxLength: 2000
       required:
       - text
+    CRMStatusOutput:
+      type: object
+      properties:
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+            maxLength: 45
+        transitions:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              maxLength: 24
+      required:
+      - labels
+      - transitions
     Call:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -5890,6 +5940,9 @@ components:
           maxLength: 40000
         assistantAllowed:
           type: boolean
+        promotionPeriod:
+          type: string
+          maxLength: 32
       required:
       - kind
       - title
@@ -6932,6 +6985,14 @@ components:
           additionalProperties:
             type: string
             maxLength: 45
+        transitions:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              maxLength: 24
+            maxItems: 7
     PatchedCall:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -7141,6 +7202,9 @@ components:
           maxLength: 40000
         assistantAllowed:
           type: boolean
+        promotionPeriod:
+          type: string
+          maxLength: 32
     PatchedFaq:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -7788,6 +7852,19 @@ components:
       - created_at
       - id
       - name
+    StaffTransferInput:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        phone:
+          type: string
+          maxLength: 32
+        hours:
+          type: object
+          additionalProperties: {}
+      required:
+      - enabled
     StartInput:
       type: object
       properties:

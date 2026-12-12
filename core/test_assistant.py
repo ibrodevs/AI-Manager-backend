@@ -61,6 +61,8 @@ class AssistantTurnTests(TestCase):
 
     def fill_kb(self, company, price):
         fields = {f["key"]: ["test"] if f["kind"] in ["list", "phones"] else "test" for b in BLOCKS for f in b["fields"]}
+        fields.pop("promo.text",None)
+        fields.pop("promo.dates",None)
         fields.update({"company.name": company.name, "company.sphere": "clinic", "style.greeting": "Здравствуйте."})
         m.Questionnaire.objects.create(company=company, version=1, fields=fields)
         m.Service.objects.create(company=company, name="Замена масла", price_type="exact", price_min=price, currency="KGS", synonyms=["масло"])

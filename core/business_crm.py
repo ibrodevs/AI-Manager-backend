@@ -98,8 +98,74 @@ class CRMCSVInput(StrictSerializer):
     confirmation = serializers.CharField(max_length=512, required=False)
 
 
-class CRMStatusInput(StrictSerializer):
+class CRMStatusOutput(serializers.Serializer):
     labels = serializers.DictField(child=serializers.CharField(max_length=45))
+    transitions = serializers.DictField(child=serializers.ListField(child=serializers.CharField(max_length=24)))
+
+
+class CRMStatusInput(StrictSerializer):
+    labels = serializers.DictField(child=serializers.CharField(max_length=45), required=False)
+    transitions = serializers.DictField(
+        child=serializers.ListField(child=serializers.CharField(max_length=24), max_length=7),
+        required=False,
+    )
+
+
+def all_transitions():
+    # A company that never customized its flow retains existing behaviour,
+    # including staff closing a lead directly and legacy commands reopening it.
+    return {src: [dst for dst in STAGES if dst != src] for src in STAGES}
+
+
+def validate_transitions(graph):
+    if not isinstance(graph, dict) or set(graph) != set(STAGES):
+        raise ValidationError("Укажите переходы для всех семи статусов.")
+    for src, targets in graph.items():
+        if (not isinstance(targets, list) or not all(isinstance(t, str) and t in STAGES and t != src for t in targets)
+                or len(set(targets)) != len(targets)):
+            raise ValidationError("Переходы не могут повторяться или указывать на текущий либо неизвестный статус.")
+
+    def reachable(start):
+        seen, pending = set(), [start]
+        while pending:
+            node = pending.pop()
+            if node not in seen:
+                seen.add(node)
+                pending.extend(graph[node])
+        return seen
+
+    if reachable("new") != set(STAGES):
+        raise ValidationError("Каждый статус должен быть достижим от новой заявки.")
+    terminal = {"completed", "cancelled", "closed"}
+    for src in STAGES:
+        if not (reachable(src) & terminal):
+            raise ValidationError("Из каждого статуса должен существовать путь к завершению заявки.")
+    return {src: [dst for dst in STAGES if dst in graph[src]] for src in STAGES}
+
+
+def workflow_config(company):
+    config = CRMStatusConfig.objects.filter(company=company).values_list("labels", flat=True).first() or {}
+    if config.get("version") == 1:
+        return {
+            "labels": {**STAGES, **config["labels"]},
+            "transitions": config["transitions"],
+        }
+    # Existing deployments stored the stage-to-label map directly.
+    return {"labels": {**STAGES, **{k:v for k,v in config.items() if k in STAGES}}, "transitions": all_transitions()}
+
+
+def enforce_lead_transition(c, current, target):
+    if current == target:
+        return
+    cfg = workflow_config(c.company)
+    if target not in cfg["transitions"].get(current, []):
+        raise Conflict("Этот переход статуса не настроен для вашей компании.")
+
+
+def enforce_legacy_lead_transition(c, lead, requested):
+    # Invalid legacy values continue through the existing field validation.
+    if isinstance(requested, str) and requested in FROM_LEGACY:
+        enforce_lead_transition(c, stage(c, lead), FROM_LEGACY[requested])
 
 
 def ctx(request, owner=False):
@@ -653,6 +719,7 @@ class ContactExport(APIView):
 def apply_lead(c, row, data):
     old_stage = stage(c, row)
     next_stage = data.get("status", old_stage)
+    enforce_lead_transition(c, old_stage, next_stage)
     before = {"status": old_stage, "assigneeId": str(row.assignee_id or "")}
     if "contactId" in data:
         row.contact = contact_for(c, data["contactId"]) if data["contactId"] else None
@@ -821,25 +888,32 @@ class LeadExport(APIView):
 
 
 class Statuses(APIView):
-    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @extend_schema(responses=CRMStatusOutput)
     def get(self, request):
         c = ctx(request)
-        config = CRMStatusConfig.objects.filter(company=c.company).first()
-        return Response({"labels": {**STAGES, **(config.labels if config else {})}})
+        return Response(workflow_config(c.company))
 
-    @extend_schema(request=CRMStatusInput, responses=OpenApiTypes.OBJECT)
+    @extend_schema(request=CRMStatusInput, responses=CRMStatusOutput)
     @transaction.atomic
     def patch(self, request):
         c = ctx(request, owner=True)
-        proposed = prepare(CRMStatusInput, c.data)["labels"]
-        labels = {**STAGES, **proposed}
+        data = prepare(CRMStatusInput, c.data)
+        if not data:
+            raise ValidationError("Укажите названия или разрешённые переходы.")
+        m.Company.objects.select_for_update().get(pk=c.company.pk)
+        before = workflow_config(c.company)
+        proposed = data.get("labels", {})
+        labels = {**before["labels"], **proposed}
         if set(proposed)-set(STAGES):
             raise ValidationError("В ядре используются семь фиксированных кодов статусов.")
         if len({v.casefold() for v in labels.values()}) != len(STAGES):
             raise ValidationError("Названия статусов должны различаться.")
-        CRMStatusConfig.objects.update_or_create(company=c.company, defaults={"labels": proposed})
-        service.audit(c, "lead.status_labels", c.company.pk, after={"codes": sorted(proposed)})
-        return Response({"labels": labels})
+        transitions = validate_transitions(data["transitions"]) if "transitions" in data else before["transitions"]
+        after = {"labels": labels, "transitions": transitions}
+        CRMStatusConfig.objects.update_or_create(company=c.company, defaults={"labels": {"version": 1, **after}})
+        if after != before:
+            service.audit(c, "lead.status_config", c.company.pk, before=before, after=after)
+        return Response(after)
 
 
 class AssigneeOptions(APIView):
