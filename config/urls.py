@@ -2,13 +2,19 @@ from django.contrib import admin
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from core import api, voice_views
+from core import api, voice_views, platform_access, google_oauth
 
 router = DefaultRouter()
 for name, (model, access, readonly) in api.RESOURCES.items():
     router.register(name, api.make_viewset(model, access, readonly), basename=name)
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/v1/auth/google/start/", google_oauth.GoogleStart.as_view()),
+    path("api/v1/auth/google/complete/", google_oauth.GoogleComplete.as_view()),
+    path("api/v1/auth/", include("core.identity_urls")),
+    path("api/v1/org/", include("core.organization_urls")),
+    path("api/v1/platform/me/", platform_access.PlatformMe.as_view()),
+    path("api/v1/platform/staff/<int:user_id>/departments/", platform_access.StaffDepartments.as_view()),
     path("api/v1/provider-events/", api.ProviderEventView.as_view()),
     path("api/v1/auth/login/", api.LoginView.as_view()),
     path("api/v1/auth/accept-invite/", api.AcceptInvitationView.as_view()),

@@ -168,12 +168,14 @@ def resolve_member(user, company_header):
                 memberships = memberships.filter(company_id=uuid.UUID(company_header))
             except ValueError:
                 raise PermissionDenied()
-        member = memberships.order_by("created_at").first()
-    if not member:
-        raise PermissionDenied("Компания не найдена.")
-    with tenant_tx(user.pk, member.company_id):
-        company = m.Company.objects.get(pk=member.company_id)
-    return member, company
+        candidates = list(memberships.order_by("created_at"))
+    for member in candidates:
+        with tenant_tx(user.pk, member.company_id):
+            company = (m.Company.objects.filter(pk=member.company_id, archived_at__isnull=True)
+                       .exclude(status="closed").first())
+            if company is not None:
+                return member, company
+    raise PermissionDenied("Компания не найдена.")
 
 
 # ---- limits (AI 04) -------------------------------------------------------

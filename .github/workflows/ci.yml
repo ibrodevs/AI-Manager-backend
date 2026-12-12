@@ -19,6 +19,8 @@ jobs:
           --health-retries=15
     env:
       DJANGO_DEBUG: '1'
+      STAGE2_SYNTHETIC_ONLY: '1'
+      PROVISION_PASSWORD: local-e2e-password-only
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/allmanager
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +40,22 @@ jobs:
       - run: python manage.py spectacular --file /tmp/openapi.yaml --validate --fail-on-warn
       - name: Reject a stale checked-in API contract
         run: diff -u openapi.yaml /tmp/openapi.yaml
+      - name: Migrate fresh core and verify restricted runtime role
+        run: |
+          python manage.py migrate --noinput
+          python manage.py seed_core_fixture --include-platform
+          python scripts/ci-runtime-db.py
+          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python manage.py check_runtime_db
+      - name: Restore a synthetic backup with matching PostgreSQL clients
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          RESTORE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/s2_restore
+        run: |
+          set -euo pipefail
+          docker exec -u postgres "$PG_CONTAINER" createdb s2_restore
+          docker exec -u postgres "$PG_CONTAINER" pg_dump -Fc allmanager | docker exec -i -u postgres "$PG_CONTAINER" pg_restore --exit-on-error -d s2_restore
+          python scripts/verify-core-restore.py
+
 
   voice:
     runs-on: ubuntu-latest

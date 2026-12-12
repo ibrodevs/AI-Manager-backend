@@ -12,3 +12,5 @@ cryptography>=50,<51
 whitenoise>=6,<7
 django-cors-headers>=4.9,<5
 python-dotenv>=1.2,<2
+pillow==13.0.0
+PyJWT[crypto]>=2.15,<3

@@ -1,4 +1,5 @@
 import re, json
+from uuid import UUID
 from django.core.serializers.json import DjangoJSONEncoder
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.db import IntegrityError, models, transaction
@@ -85,6 +86,8 @@ class DomainSerializer(serializers.ModelSerializer):
         return out
 
     def to_internal_value(self, data):
+        if not isinstance(data, dict):
+            return super().to_internal_value(data)
         mapped = {}
         fields = {f.name: f for f in self.Meta.model._meta.fields}
         for key, value in data.items():
@@ -105,32 +108,44 @@ class DomainSerializer(serializers.ModelSerializer):
                         {"company": "Компания задаётся сессией."}
                     )
                 if issubclass(f.related_model, m.TenantModel):
-                    if not f.related_model.objects.filter(
-                        pk=v, company=self.context["company"]
-                    ).exists():
-                        raise serializers.ValidationError({k: "Объект не найден."})
-                elif (
-                    k in ["user", "assignee"]
-                    and not m.Membership.objects.filter(
-                        company=self.context["company"], user_id=v, disabled_at=None
-                    ).exists()
-                ):
-                    raise serializers.ValidationError({k: "Сотрудник не найден."})
+                    try:
+                        pk = UUID(str(v))
+                    except (TypeError, ValueError):
+                        raise serializers.ValidationError({camel(k): "Некорректный идентификатор."})
+                    scoped = f.related_model.objects.filter(pk=pk, company=self.context["company"])
+                    if f.related_model is m.Branch:
+                        scoped = scoped.filter(archived_at__isnull=True)
+                    if not scoped.exists():
+                        raise serializers.ValidationError({camel(k): "Объект не найден."})
+                elif k in ["user", "assignee"]:
+                    key = str(v)
+                    if (
+                        not key.isascii() or not key.isdecimal() or len(key) > 19
+                        or int(key) > 2**63 - 1
+                        or not m.Membership.objects.filter(
+                            company=self.context["company"], user_id=key, disabled_at=None
+                        ).exists()
+                    ):
+                        raise serializers.ValidationError({k: "Сотрудник не найден."})
         for k, model in [
             ("branch_ids", m.Branch),
             ("service_ids", m.Service),
             ("staff_ids", m.Staff),
         ]:
-            if k in mapped and (
-                not isinstance(mapped[k], list)
-                or any(
-                    not model.objects.filter(
-                        company=self.context["company"], pk=x
-                    ).exists()
-                    for x in mapped[k]
-                )
-            ):
-                raise serializers.ValidationError({k: "Объект не найден."})
+            if k not in mapped:
+                continue
+            value = mapped[k]
+            if not isinstance(value, list) or len(value) > 100:
+                raise serializers.ValidationError({camel(k): "Ожидается список до 100 объектов."})
+            try:
+                ids = {UUID(str(item)) for item in value}
+            except (TypeError, ValueError):
+                raise serializers.ValidationError({camel(k): "Некорректный идентификатор."})
+            scoped = model.objects.filter(company=self.context["company"], pk__in=ids)
+            if model is m.Branch:
+                scoped = scoped.filter(archived_at__isnull=True)
+            if scoped.count() != len(ids):
+                raise serializers.ValidationError({camel(k): "Объект не найден."})
         return super().to_internal_value(mapped)
 
     def validate(self, data):

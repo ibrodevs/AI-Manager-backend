@@ -47,6 +47,7 @@ class PublicAPITests(TestCase):
         self.assertEqual(response.json()["status"], "ready")
         self.assertEqual(response.json()["checks"], {"database": "ok", "cache": "ok"})
 
+    @override_settings(CORS_ALLOW_ALL_ORIGINS=True)
     def test_browser_can_preflight_authorization_and_company_header(self):
         response = self.client.options(
             "/api/v1/contacts/",
@@ -59,6 +60,7 @@ class PublicAPITests(TestCase):
         self.assertIn("x-company-id", response["Access-Control-Allow-Headers"])
         self.assertNotIn("Access-Control-Allow-Credentials", response)
 
+    @override_settings(CORS_ALLOW_ALL_ORIGINS=True)
     def test_public_cors_does_not_make_company_data_public(self):
         response = self.client.get(
             "/api/v1/contacts/", HTTP_ORIGIN="https://any-client.example"
@@ -72,10 +74,25 @@ class PublicAPITests(TestCase):
         )
         self.assertNotIn("Access-Control-Allow-Origin", response)
 
-    @override_settings(CORS_ALLOW_ALL_ORIGINS=False, CORS_ALLOWED_ORIGINS=["https://all-manager.vercel.app"])
-    def test_origin_allowlist_can_replace_public_cors(self):
-        for origin, allowed in (("https://all-manager.vercel.app", True), ("https://other.example", False)):
+    @override_settings(
+        CORS_ALLOW_ALL_ORIGINS=False,
+        CORS_ALLOWED_ORIGINS=["https://all-manager.vercel.app"],
+    )
+    def test_production_allowlist_limits_preflight_and_access_responses(self):
+        for origin, allowed in (
+            ("https://all-manager.vercel.app", True),
+            ("https://all-manager.vercel.app.other.example", False),
+            ("https://other.example", False),
+        ):
+            response = self.client.options(
+                "/api/v1/contacts/", HTTP_ORIGIN=origin,
+                HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
+                HTTP_ACCESS_CONTROL_REQUEST_HEADERS="authorization,x-company-id",
+            )
+            self.assertEqual("Access-Control-Allow-Origin" in response, allowed)
+            self.assertNotIn("Access-Control-Allow-Credentials", response)
             response = self.client.get("/api/v1/contacts/", HTTP_ORIGIN=origin)
+            self.assertEqual(response.status_code, 401)
             self.assertEqual("Access-Control-Allow-Origin" in response, allowed)
 
     @override_settings(SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"), SECURE_SSL_REDIRECT=True)

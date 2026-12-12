@@ -56,6 +56,8 @@ kombu==5.7.0
     # via celery
 packaging==26.4
     # via -r requirements.in
+pillow==13.0.0
+    # via -r requirements.in
 prompt-toolkit==3.0.53
     # via click-repl
 psycopg==3.3.8
@@ -103,4 +105,6 @@ vine==5.1.0
 wcwidth==0.9.4
     # via prompt-toolkit
 whitenoise==6.12.0
+    # via -r requirements.in
+pyjwt[crypto]==2.15.1
     # via -r requirements.in
