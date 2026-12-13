@@ -11,7 +11,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from . import models as m
-from .telephony import sha256
+from .telephony import expire_stale_calls, sha256
 
 
 @skipUnless(connection.vendor == "postgresql", "telephony RLS needs PostgreSQL")
@@ -89,6 +89,23 @@ class TelephonyRlsTests(TestCase):
 
         self.assertEqual(open_expired(""), 0)
         self.assertEqual(open_expired("on"), 1)
+
+    def test_sweeper_can_finish_a_lease_as_a_restricted_worker_and_restore_scope(self):
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL ROLE allmanager_rls_test")
+            try:
+                self.assertEqual(expire_stale_calls(), 1)
+                self.assertEqual(expire_stale_calls(), 0)
+                cursor.execute("SELECT current_setting('app.voice_sweeper', true)")
+                self.assertEqual(cursor.fetchone()[0], "off")
+                self.assertFalse(m.Call.objects.exists())
+            finally:
+                cursor.execute("RESET ROLE")
+        self.call_a.refresh_from_db()
+        self.assertEqual((self.call_a.state, self.call_a.end_reason), ("failed", "gateway_lost"))
+        self.assertIsNone(self.call_a.lease_expires_at)
+        self.assertEqual(self.call_a.session_token_hash, "")
+        self.assertEqual(m.Call.objects.get(company=self.b).state, "received")
 
     def test_tenant_policy_hides_other_companies_events_and_calls(self):
         m.CallEvent.objects.create(company=self.b, event_id="evt-b", kind="call.active", sequence=1, occurred_at=timezone.now(), body_sha256="0" * 64, payload={}, result="applied")

@@ -20,6 +20,7 @@ MAX_ATTEMPTS = 5
 LEASE = timedelta(seconds=90)
 CODE = re.compile(r"^[a-zA-Z0-9_.:-]{1,80}$")
 HANDLERS = {}
+LOCAL_PREPARERS = {}
 REF = re.compile(r"^[a-zA-Z0-9_./:=+-]{1,160}$")
 
 
@@ -49,11 +50,21 @@ class RetryableDelivery(Exception):
     """Use only when confirmed not accepted, or a provider dedupes this event ID."""
 
 
-def handler(kind, *, external=False):
+def handler(kind, *, external=False, prepare=None):
+    """Optional local preparation runs without DB locks and has no side effects.
+
+    Its result is held in memory, never copied to the queue. The normal
+    transactional handler commits the result or handles exhausted retries.
+    """
+    if external and prepare is not None:
+        raise ValueError("External operations cannot use replayable local preparation")
+
     def register(fn):
         if kind in HANDLERS and HANDLERS[kind][0] != fn:
             raise ValueError("Duplicate kind")
         HANDLERS[kind] = (fn,external)
+        if prepare is not None:
+            LOCAL_PREPARERS[kind] = prepare
         return fn
     return register
 
@@ -133,6 +144,7 @@ def attempt(job, fn, *, transactional=True):
 def load_handlers():
     from . import inbox_dispatch, notifications, phone_delivery  # noqa: F401
     from core.gateway6 import events  # noqa: F401
+    from core import business_knowledge_worker  # noqa: F401
 
 
 def process_next(company_id, *, include_gateway_events=False, prefer_gateway_events=False):
@@ -146,7 +158,14 @@ def process_next(company_id, *, include_gateway_events=False, prefer_gateway_eve
         if not company:
             return False
         for expired in DeliveryJob.objects.select_for_update().filter(company=company,status="processing",lease_until__lte=now):
-            transition(expired,Outcome.unknown("lease_expired_provider_state_unknown"))
+            if expired.kind not in LOCAL_PREPARERS:
+                transition(expired,Outcome.unknown("lease_expired_provider_state_unknown"))
+            elif expired.attempts < MAX_ATTEMPTS:
+                # Only side-effect-free local work may be safely repeated.
+                transition(expired, Outcome("retrying", "local_lease_expired"), available_at=now)
+            else:
+                finish, _ = HANDLERS[expired.kind]
+                transition(expired, finish(expired, None))
         if DeliveryJob.objects.filter(company=company,status="processing").exists():
             return False
         due = DeliveryJob.objects.select_for_update().filter(company=company,status__in=("queued","retrying"),
@@ -168,19 +187,33 @@ def process_next(company_id, *, include_gateway_events=False, prefer_gateway_eve
             return True
         job.attempts += 1
         transition(job,Outcome("processing"),lease_until=now+LEASE)
-        if not external:
+        prepare = LOCAL_PREPARERS.get(job.kind)
+        if not external and prepare is None:
             result, due = attempt(job,fn)
             transition(job,result,available_at=due)
             return True
-        # External handlers enforce their own channel approval and must not
-        # trust request payloads for credentials. Use the durable job UUID as
-        # the provider idempotency key where officially supported.
         claim = job.pk, job.attempts
     with transaction.atomic():
         set_tenant(company_id)
         active = DeliveryJob.objects.filter(company_id=company_id,pk=claim[0],status="processing",attempts=claim[1]).first()
     if not active:
         return True
+    if prepare is not None:
+        # Parsing cannot block a deletion or hold the company lock. If the
+        # process is stopped here, only the unexpired, current attempt can
+        # commit; the worker can reclaim a stale, purely local preparation.
+        prepared = prepare(active)
+        with transaction.atomic():
+            set_tenant(company_id)
+            Company.objects.select_for_update().filter(pk=company_id).first()
+            retained = DeliveryJob.objects.select_for_update().filter(
+                company_id=company_id, pk=claim[0], status="processing",
+                attempts=claim[1], lease_until__gt=timezone.now()).first()
+            if retained:
+                transition(retained, fn(retained, prepared))
+        return True
+    # External handlers enforce their own channel approval. Use the durable
+    # job UUID as the provider idempotency key where officially supported.
     # Provider handler takes its own short scoped transaction for authorization
     # and releases it before any approved external call.
     result, due = attempt(active,fn,transactional=False)

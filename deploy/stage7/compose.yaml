@@ -137,6 +137,12 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "deploy/stage7/retention_check.py"]
+      interval: 60s
+      timeout: 5s
+      retries: 2
+      start_period: 30s
   monitor:
     <<: *app
     profiles: [ops]

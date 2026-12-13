@@ -632,9 +632,10 @@ def command(c, name, a):
         s.demand(c, "edit_ops")
         lead = s.obj(c, m.Lead, a[0])
         text = serializers.CharField(min_length=1, max_length=2000).run_validation(a[1])
-        m.LeadEvent.objects.create(
+        event = m.LeadEvent.objects.create(
             company=c.company, lead=lead, actor=c.user, action="comment", comment=text
         )
+        s.audit(c, "lead.comment", lead.pk, after={"eventId": str(event.pk)})
         return None
     if name in ["createContact", "updateContact"]:
         s.demand(c, "edit_ops")
@@ -1247,6 +1248,12 @@ def make_viewset(model, access, readonly):
                 return
             if model in [m.Call, m.Invoice] or (model is m.Resource and instance.kind.startswith("clinic_")):
                 raise PermissionDenied("Удаление запрещено.")
+            if model is m.Lead:
+                with transaction.atomic():
+                    row = s.obj(self.request, m.Lead, instance.pk, True)
+                    s.audit(self.request, "lead.delete", row.pk, before=s.lead_snapshot(row))
+                    row.delete()
+                return
             s.audit(self.request, "delete", instance.pk)
             instance.delete()
 

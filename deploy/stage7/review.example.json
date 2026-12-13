@@ -1,0 +1,9 @@
+{
+  "frontendCheckout": "/srv/review/AI-Manager",
+  "frontendCommit": "",
+  "backendCommit": "",
+  "origin": "https://review.example.invalid:13443",
+  "privateBind": "127.0.0.1",
+  "tlsDirectory": "/srv/review-private/tls",
+  "ledger": "/srv/review-private/evidence/pair.jsonl"
+}

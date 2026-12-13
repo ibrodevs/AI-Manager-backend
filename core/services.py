@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError, PermissionDenied, NotFound
 from rest_framework import serializers
 from . import models as m
-from .serializers import serialize, serializer_for, phone
+from .serializers import camel, serialize, serializer_for, phone
 
 # Packaged Russian JSON is UTF-8 independently of the operating system locale.
 BLOCKS = json.loads((Path(__file__).parent / "questionnaire.json").read_text(encoding="utf-8"))
@@ -78,9 +78,16 @@ def is_service(ctx):
 
 
 def audit(ctx, action, entity, before=None, after=None):
+    if is_service(ctx):
+        actor = ctx.actor_name
+    elif action.startswith(("lead.", "calendar.")):
+        # Stable staff reference, not a copied name or sign-in address.
+        actor = f"user:{ctx.user.pk}"
+    else:
+        actor = ctx.user.get_full_name() or ctx.user.email
     item = m.Audit.objects.create(
         company=ctx.company,
-        actor_name=ctx.actor_name if is_service(ctx) else (ctx.user.get_full_name() or ctx.user.email),
+        actor_name=actor,
         action=action,
         entity=str(entity),
         before=before,
@@ -174,7 +181,17 @@ def obj(ctx, model, id, lock=False):
         raise NotFound("Объект не найден.")
 
 
-def save(ctx, model, data, instance=None, readonly=(), **save_kwargs):
+def changed_fields(instance, values):
+    """Compare typed values in memory; persist only server-known field names."""
+    fields = set()
+    for key, value in values.items():
+        column = instance._meta.get_field(key).attname
+        if getattr(instance, column) != getattr(value, "pk", value):
+            fields.add(camel(column))
+    return fields
+
+
+def save(ctx, model, data, instance=None, readonly=(), *, changes=None, **save_kwargs):
     s = serializer_for(model, readonly)(
         instance,
         data=data,
@@ -182,6 +199,10 @@ def save(ctx, model, data, instance=None, readonly=(), **save_kwargs):
         context={"company": ctx.company},
     )
     s.is_valid(raise_exception=True)
+    if changes is not None and instance is not None:
+        changes.update(changed_fields(instance, s.validated_data))
+        if not changes:
+            return instance
     return s.save(company=ctx.company, **save_kwargs)
 
 
@@ -360,6 +381,16 @@ def assistant(ctx):
     return {**DEFAULT_ASSISTANT, **a.settings}
 
 
+def lead_snapshot(row, stage=None):
+    """Operational workflow values only. Free text and customer attributes stay in CRM."""
+    return {
+        "status": stage or row.status, "type": row.type, "priority": row.priority,
+        "assigneeId": str(row.assignee_id or ""),
+        "dueAt": row.due_at.isoformat() if row.due_at else None,
+        "closedAt": row.closed_at.isoformat() if row.closed_at else None,
+    }
+
+
 @transaction.atomic
 def new_lead(ctx, data, source="manual", source_id=None, *, staff_manual=False, staff_chat=False):
     if not is_service(ctx):
@@ -406,24 +437,9 @@ def new_lead(ctx, data, source="manual", source_id=None, *, staff_manual=False, 
         actor_kind="service" if is_service(ctx) else "user",
         action="created",
     )
-    recipients = (
-        [ctx.user]
-        if ctx.user
-        else [
-            x.user
-            for x in m.Membership.objects.select_related("user").filter(
-                company=company, role__in=["owner", "admin", "staff"], disabled_at=None
-            )
-        ]
-    )
-    for recipient in recipients:
-        m.Notification.objects.create(
-            company=company,
-            user=recipient,
-            kind="lead_new",
-            title=lead.title,
-            href=f"/app/leads?open={lead.id}",
-        )
+    # The tenant-scoped post_save signal already queues lead.new and,
+    # if assigned, staff.assigned. Do not create a second notice containing
+    # the raw title outside the recipient preferences and delivery history.
     # Durable queue; no fake external delivery without a configured provider.
     m.Outbox.objects.create(
         company=company,
@@ -431,7 +447,7 @@ def new_lead(ctx, data, source="manual", source_id=None, *, staff_manual=False, 
         payload={"leadId": str(lead.id)},
         idempotency_key=f"lead:{lead.id}",
     )
-    audit(ctx, "lead.create", lead.id)
+    audit(ctx, "lead.create", lead.id, after=lead_snapshot(lead))
     return lead
 
 
@@ -446,13 +462,17 @@ def update_lead(ctx, id, patch):
             raise PermissionDenied("Менеджер может менять только статус своей заявки.")
         if patch["status"] == "lost" and not patch.get("lostReason"):
             raise ValidationError({"lostReason": "Укажите причину отказа."})
+    before = lead_snapshot(lead)
+    changes = set()
     if "status" in patch:
         from .business_crm import enforce_legacy_lead_transition
 
-        enforce_legacy_lead_transition(ctx, lead, patch["status"])
-    before = serialize(lead)
+        current_stage, next_stage = enforce_legacy_lead_transition(ctx, lead, patch["status"])
+        if current_stage != next_stage:
+            changes.add("status")
+            before["workflowStage"] = current_stage
     patch = patch.copy()
-    if patch.get("status") in ["won", "lost"]:
+    if patch.get("status") in ["won", "lost"] and (patch["status"] != lead.status or not lead.closed_at):
         patch["closedAt"] = timezone.now().isoformat()
     lead = save(
         ctx,
@@ -460,27 +480,33 @@ def update_lead(ctx, id, patch):
         patch,
         lead,
         readonly=["number", "source", "source_id", "contact", "created_at"],
+        changes=changes,
     )
-    if "status" in patch:
+    if not changes:
+        return lead
+    after = {**lead_snapshot(lead), "fields": sorted(changes)}
+    if "status" in changes:
         from .business_crm_models import CRMLeadWorkflow
 
+        if "workflowStage" in before:
+            after["workflowStage"] = next_stage
         CRMLeadWorkflow.objects.filter(company=ctx.company, lead=lead).delete()
     m.LeadEvent.objects.create(
         company=ctx.company,
         lead=lead,
         actor=ctx.user,
-        action="status" if "status" in patch else "field",
+        action="status" if "status" in changes else "field",
         before=before,
-        after=serialize(lead),
+        after=after,
     )
-    audit(ctx, "lead.update", lead.id, before, serialize(lead))
+    audit(ctx, "lead.update", lead.id, before, after)
     return lead
 
 
 @transaction.atomic
 def book(ctx, data, id=None):
     from .business_calendar import (aware_quarter, booking_snapshot, claim, lock_company,
-                                    permitted_service, resource_for, trace, transition_rules, SlotUnavailable)
+                                    permitted_service, resource_for, trace_booking_edit, transition_rules, SlotUnavailable)
     demand(ctx, "edit_ops")
     ctx.company = lock_company(ctx)
     a = obj(ctx, m.Appointment, id, True) if id else None
@@ -507,6 +533,7 @@ def book(ctx, data, id=None):
         if a.status == "blocked":
             raise ValidationError("Эту блокировку нельзя перенести.")
     prior = booking_snapshot(a)
+    changes = set()
     contact = a.contact if a else None
     blocked = data.get("block", False) if not a else a.status == "blocked"
     if not isinstance(blocked, bool):
@@ -532,6 +559,7 @@ def book(ctx, data, id=None):
         if contact.name != name:
             contact.name = name
             contact.save(update_fields=["name"])
+            changes.add("contactName")
     end = start + timedelta(minutes=duration)
     try:
         claim(ctx, resource, start, end, a, strict=False)
@@ -548,8 +576,8 @@ def book(ctx, data, id=None):
     )
     if not blocked:
         clean["serviceId"] = str(service.id)
-    a = save(ctx, m.Appointment, clean, a)
-    trace(ctx, "moved" if id else "created", a, prior)
+    a = save(ctx, m.Appointment, clean, a, changes=changes)
+    trace_booking_edit(ctx, a, prior, changes)
     return a
 
 

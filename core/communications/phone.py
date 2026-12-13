@@ -1,7 +1,9 @@
 """Pre-AI human telephony boundary. No provider/media network calls in this module."""
 import hashlib
 import json
+import os
 import re
+from collections import Counter
 from datetime import timedelta
 from uuid import uuid4
 
@@ -36,7 +38,6 @@ class ReusedPhoneEvent(APIException):
 
 
 def synthetic_allowed():
-    import os
     return settings.DEBUG and os.environ.get("STAGE4_PHONE_SYNTHETIC") == "1"
 
 
@@ -47,7 +48,6 @@ def gateway_verified(request):
         raise PermissionDenied("Доступ запрещён.")
     # TLS client/gateway sharing does not grant other trunks. The deploy
     # allowlist is server-owned and cannot be edited by a tenant endpoint.
-    import os
     try:
         allowed = json.loads(os.environ.get("STAGE4_PHONE_GATEWAYS_JSON", "{}"))
         trunks = allowed.get(key, []) if isinstance(allowed, dict) else []
@@ -70,11 +70,21 @@ def company_scope(number, pool):
     ).first()
     if not company:
         raise NotFound()
-    import os
     demo_uuid = os.environ.get("STAGE4_PHONE_DEMO_TENANT", "")
     if (pool == "demo" and str(company.pk) != demo_uuid) or (pool == "work" and str(company.pk) == demo_uuid):
         raise NotFound("Линия не найдена.")
     return company
+
+
+def _eligible_operator(company, number, policy):
+    if not policy.operator_id:
+        return None
+    operator = m.Membership.objects.filter(
+        company=company, user_id=policy.operator_id, disabled_at=None, removed_at=None, user__is_active=True,
+    ).exclude(role="accountant").first()
+    if operator and number.branch_id and operator.branch_ids and str(number.branch_id) not in operator.branch_ids:
+        return None
+    return operator
 
 
 def route_plan(company, number, policy, source, direction, caller, external_id):
@@ -92,16 +102,16 @@ def route_plan(company, number, policy, source, direction, caller, external_id):
     if entitlement:
         ensure_capability(company.pk,"channels","phone",lock=False)
         ensure_limit(company.pk,"minutes",lock=False,access=entitlement)
+    # A plan change or legacy timeout may have released capacity since the
+    # previous worker tick. A new arrival must not overtake a live waiter.
+    _promote_waiters(company, policy.pool)
     full=False
     if entitlement:
         try:
             ensure_limit(company.pk,"lines",lock=False,access=entitlement)
         except QuotaExceeded:
             full=True
-    operator = (m.Membership.objects.filter(company=company, user_id=policy.operator_id,
-                disabled_at=None, removed_at=None).first() if policy.operator_id else None)
-    if operator and number.branch_id and operator.branch_ids and str(number.branch_id) not in operator.branch_ids:
-        operator = None
+    operator = _eligible_operator(company, number, policy)
     route = policy.mode
     if (route == "operator" and not operator) or (route in ("ivr", "message", "voicemail") and not policy.asset_ref):
         route = "callback"
@@ -138,7 +148,8 @@ def callback_for(company, call):
     if existing:
         return existing
     lead = m.Lead.objects.filter(company=company, source="call", source_id=call.pk).first()
-    if not lead and call.caller:
+    if not lead and call.caller and not PhoneLeg.objects.filter(
+            company=company, call=call, pool="demo").exists():
         ticket_no = company.next_lead_number
         company.next_lead_number += 1
         company.save(update_fields=["next_lead_number"])
@@ -174,8 +185,13 @@ def receive_route(payload, *, source, tenant=None):
         if source != "synthetic" or PhonePolicy.objects.filter(company=company, number=number).exists():
             raise NotFound("Линия не настроена.")
         config = PhonePolicy(company=company, number=number, pool=pool)
+    # A demo line is inbound only. Do not make a return target or link a
+    # caller to a business contact, even on queue overflow or gateway loss.
+    if pool == "demo" and payload["direction"] != "inbound":
+        raise ValidationError({"direction": "Демолиния принимает только входящие события."})
+    caller = "" if pool == "demo" else public_number(payload.get("caller", ""))
     call, leg, created = route_plan(company, number, config, source, payload["direction"],
-                                   public_number(payload.get("caller", "")), payload["externalId"])
+                                   caller, payload["externalId"])
     return {"id": str(call.pk), "source": source, "dispatch": leg.route_state, "route": leg.route,
             "pool": pool, "created": created, "outboundConnection": False,
             **({"assetRef": config.asset_ref} if source == "gateway" and leg.route in ("ivr","message","voicemail") else {}),
@@ -242,25 +258,7 @@ def receive_event(payload, *, source, tenant=None):
         # Persist actual elapsed duration before testing admission of the
         # next queued line; otherwise this call's minutes would be missed.
         call.save()
-        queued = PhoneLeg.objects.filter(company=company, pool=leg.pool, call__number=number, route_state="queued",
-                                        call__state__in=OPEN).order_by("created_at", "pk").first()
-        if queued:
-            currently_assigned = PhoneLeg.objects.filter(company=company, pool=leg.pool, call__number=number,
-                route_state="assigned", call__state__in=OPEN).exclude(call=call).count()
-            from ..platform5.plans_guard import PlanDenied, QuotaExceeded, ensure_capability, ensure_limit
-            allows_next=True
-            try:
-                entitlement=ensure_capability(company.pk,"features","phone",lock=False)
-                if entitlement:
-                    # The specific finishing call is already marked finished in
-                    # the leg table, so it is not counted as an occupied line.
-                    ensure_limit(company.pk,"minutes",lock=False,access=entitlement)
-                    ensure_limit(company.pk,"lines",lock=False,access=entitlement)
-            except (PlanDenied,QuotaExceeded):
-                allows_next=False
-            if allows_next and currently_assigned < number.lines:
-                queued.route_state = "assigned"
-                queued.save(update_fields=["route_state"])
+        _promote_waiters(company, leg.pool)
     else:
         call.lease_expires_at = timezone.now() + timedelta(minutes=3)
         call.save()
@@ -270,6 +268,69 @@ def receive_event(payload, *, source, tenant=None):
     from .delivery import enqueue
     enqueue(company.pk, "phone.event", f"phone-event:{event.pk}", {"eventId": str(event.pk)})
     return {"id": str(call.pk), "duplicate": False, "state": call.state}
+
+
+def _promote_waiters(company, pool):
+    """Fill open positions FIFO across eligible numbers under the tenant lock.
+
+    A plan can cap lines *across* numbers. A blocked number may not hold up
+    another number with capacity. Losing the gateway releases capacity too.
+    The result is an internal dispatch decision, never proof of a PBX answer.
+    """
+    from ..platform5.plans_guard import (
+        PlanDenied, QuotaExceeded, active_lines, ensure_capability, ensure_limit,
+    )
+
+    legs = PhoneLeg.objects.filter(
+        company=company, pool=pool, call__company=company, call__state__in=OPEN)
+    waiting = legs.filter(
+        route_state="queued", call__lease_expires_at__gt=timezone.now(),
+        call__number__company=company, call__number__phonepolicy__company=company,
+        call__number__phonepolicy__pool=pool,
+    )
+    if not waiting.exists():
+        return
+    try:
+        access = ensure_capability(company.pk, "features", "phone", lock=False)
+        if access:
+            ensure_capability(company.pk, "channels", "phone", lock=False)
+            ensure_limit(company.pk, "minutes", lock=False, access=access)
+    except (PlanDenied, QuotaExceeded):
+        return
+    used = Counter(legs.filter(route_state="assigned").values_list("call__number_id", flat=True))
+    pool_size = sum(PhonePolicy.objects.filter(
+        company=company, pool=pool, number__company=company).values_list("number__lines", flat=True))
+    free = pool_size - sum(used.values())
+    limit = access.version.limits.get("lines") if access else None
+    if limit is not None:
+        free = min(free, limit - active_lines(company.pk))
+    if free <= 0:
+        return
+    for leg in waiting.select_related("call__number__phonepolicy").order_by("created_at", "pk").iterator():
+        number = leg.call.number
+        if used[number.pk] >= number.lines:
+            continue
+        policy = number.phonepolicy
+        if leg.route != policy.mode:
+            continue
+        if leg.route == "operator":
+            operator = _eligible_operator(company, number, policy)
+            if not operator or operator.user_id != leg.call.assignee_id:
+                continue
+        elif not policy.asset_ref:
+            continue
+        # The independent lease sweeper can finish a call without the tenant
+        # lock. Recheck both the row and its deadline before assignment.
+        call = m.Call.objects.select_for_update().filter(
+            company=company, pk=leg.call_id, state__in=OPEN).first()
+        if not call or not call.lease_expires_at or call.lease_expires_at <= timezone.now():
+            continue
+        leg.route_state = "assigned"
+        leg.save(update_fields=["route_state"])
+        used[number.pk] += 1
+        free -= 1
+        if not free:
+            break
 
 
 def recover_human_timeouts(company_id=None):
@@ -295,4 +356,8 @@ def recover_human_timeouts(company_id=None):
                 leg.route_state="finished"
                 leg.save(update_fields=["route_state"])
                 finished+=1
+            # A legacy call may have used the last plan line, or the plan may
+            # have changed while a caller waited. Re-evaluate without HTTP.
+            pool = "demo" if str(tenant_id) == os.environ.get("STAGE4_PHONE_DEMO_TENANT") else "work"
+            _promote_waiters(company, pool)
     return finished

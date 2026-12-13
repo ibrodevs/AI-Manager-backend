@@ -13,6 +13,16 @@ from zoneinfo import ZoneInfo
 
 STAGING = 'https://all-manager-preai-audit-api.onrender.com/api/v1'
 OWNER = 's6.gateway.owner@example.invalid'
+EXPECTED = frozenset("""
+get_assistant_config get_knowledge_base get_company_info get_branches get_services
+get_prices get_working_hours get_employees get_faq find_customer create_customer
+create_lead update_lead get_available_slots create_booking reschedule_booking
+cancel_booking add_to_waitlist get_waitlist_status request_callback save_message
+save_transcript save_call send_notification transfer_to_operator save_summary finish_conversation
+""".split())
+EXTENDED = frozenset("""
+update_lead reschedule_booking cancel_booking add_to_waitlist get_waitlist_status request_callback
+""".split())
 
 class NoRedirect(request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
@@ -25,6 +35,8 @@ def main():
     ap.add_argument('--manifest',type=Path,required=True)
     ap.add_argument('--case',choices=('local','published','reserve'),required=True)
     ap.add_argument('--report',type=Path)
+    ap.add_argument('--legacy-core-only', action='store_true',
+                    help='Explicit 21-operation compatibility mode for the original non-clinic fixture only.')
     ap.add_argument('--receipt',type=Path,help='New private mode-0600 result for correlating this run with its owner UI; do not publish it.')
     args=ap.parse_args();api=args.api.rstrip('/')
     u=urlsplit(api); local=u.hostname in ('localhost','127.0.0.1','::1')
@@ -34,6 +46,12 @@ def main():
     check(os.getenv('E2E_S6_OWNER_EMAIL',OWNER)==OWNER and os.environ.get('E2E_S6_OWNER_PASSWORD'), 'reserved owner credentials missing')
     f=json.loads(args.manifest.read_text());check(f.get('contractVersion')==1,'manifest contract')
     cid=str(UUID(f['companyId'])); grant=str(UUID(f['consents'][args.case])); rid=str(UUID(f['resourceId'])); sid=str(UUID(f['serviceId']))
+    extended = not args.legacy_core_only
+    if extended:
+        check(f.get('specialtyId'), 'fresh isolated clinic fixture required for all 27 operations; old snapshots require --legacy-core-only')
+        specialty = str(UUID(f['specialtyId']))
+    else:
+        check('specialtyId' not in f, 'do not skip the six clinic-profile checks on a fresh fixture')
     handlers=[NoRedirect()]
     if local:handlers.append(request.ProxyHandler({}))
     else:handlers.append(request.HTTPSHandler(context=ssl.create_default_context(cafile=os.getenv('SSL_CERT_FILE') or None)))
@@ -94,6 +112,13 @@ def main():
     lead=call('create_lead',lead_data,key='lead');check(lead['created'],'one new lead');call('create_lead',lead_data,key='lead',replay=True)
     # The caller may not reinterpret an already-consumed business idempotency key.
     call('create_lead',{'title':'Другая синтетическая запись','type':'booking'},key='lead',expect=409)
+    if extended:
+        change = {'leadId':lead['leadId'],'status':'in_progress'}
+        updated = call('update_lead',change,key='update')
+        call('update_lead',change,key='update',replay=True)
+        ordinary = api_call('/business/crm/leads/'+lead['leadId']+'/')
+        check(updated['status']==ordinary['status']=='in_progress' and ordinary['contactId']==contact['contactId'],
+              'change not visible in the real lead card')
     d=(datetime.now(ZoneInfo(f['timezone'])).date()+timedelta(days=2)).isoformat()
     available=call('get_available_slots',{'resourceId':rid,'serviceId':sid,'date':d})
     check(available['configured'] and available['slots'],'ordinary calendar returned no free synthetic slot')
@@ -103,6 +128,45 @@ def main():
     # The normal human calendar has the same immutable booking and status.
     entry=api_call('/business/calendar/bookings/'+appt['bookingId']+'/')
     check(str(entry.get('id') or entry.get('bookingId') or '')==appt['bookingId'] and entry.get('status')=='held','normal calendar and gateway disagree')
+    if extended:
+        # Select an actual *free* alternative from the same calendar after
+        # placing the first hold. Never invent an interval or another resource.
+        def instant(value):
+            return datetime.fromisoformat(value.replace('Z','+00:00'))
+        later = call('get_available_slots',{'resourceId':rid,'serviceId':sid,'date':d})['slots']
+        check(later and all(instant(x['startsAt'])!=instant(appt['startsAt']) for x in later),'initial hold did not block its slot')
+        new_slot = later[-1]
+        move={'bookingId':appt['bookingId'],'startsAt':new_slot['startsAt']}
+        moved=call('reschedule_booking',move,key='move')
+        call('reschedule_booking',move,key='move',replay=True)
+        entry=api_call('/business/calendar/bookings/'+appt['bookingId']+'/')
+        check(moved['bookingId']==appt['bookingId'] and instant(moved['startsAt'])==instant(entry['startsAt'])==instant(move['startsAt'])
+              and instant(appt['startsAt'])!=instant(moved['startsAt']), 'calendar did not move the same booking')
+        cancel={'bookingId':appt['bookingId']}
+        cancelled=call('cancel_booking',cancel,key='cancel')
+        call('cancel_booking',cancel,key='cancel',replay=True)
+        entry=api_call('/business/calendar/bookings/'+appt['bookingId']+'/')
+        check(cancelled['status']==entry['status']=='cancelled','ordinary calendar did not cancel the booking')
+        reopened=call('get_available_slots',{'resourceId':rid,'serviceId':sid,'date':d})['slots']
+        available_times={instant(x['startsAt']) for x in reopened}
+        check({instant(appt['startsAt']),instant(moved['startsAt'])} <= available_times,'released slots did not reopen')
+        window={'specialtyId':specialty,'startsAt':new_slot['startsAt'],'endsAt':new_slot['endsAt'],
+                'consent':True,'contactPreference':'callback'}
+        waiting=call('add_to_waitlist',window,key='join')
+        call('add_to_waitlist',window,key='join',replay=True)
+        current=call('get_waitlist_status',{'waitlistId':waiting['waitlistId']})
+        cabinet=api_call('/business/clinic/overview/')
+        matching=[r for r in cabinet['waiting'] if r['id']==waiting['waitlistId']]
+        check(len(matching)==1 and current==waiting and current['state']==matching[0]['state']=='waiting'
+              and current['position']==matching[0]['position'] and matching[0]['consentAt']
+              and matching[0]['specialtyId']==specialty,'clinic did not record the consented wait')
+        callback=call('request_callback',key='callback')
+        call('request_callback',key='callback',replay=True)
+        same=call('request_callback',key='callback_second')
+        check(same==callback and not same['externalDelivery'] and same['state']=='saved_local'
+              and same['objectId']!=lead['leadId'],'callback must be a distinct, deduplicated local task')
+        ordinary=api_call('/business/crm/leads/'+same['objectId']+'/')
+        check(ordinary['type']=='callback' and ordinary['contactId']==contact['contactId'],'callback absent from CRM')
     note=call('save_message',{'body':'Вымышленная служебная заметка.'},key='message')
     check(note['state']=='saved_local' and not note['externalDelivery'],'synthetic message falsely delivered')
     call('save_transcript',{'messageId':note['objectId'],'text':'Переданный тестовый текст.'},key='transcript')
@@ -117,15 +181,25 @@ def main():
     finished=call('finish_conversation',{},key='finish');call('finish_conversation',{},key='finish',replay=True)
     check(finished['state']=='closed' and not finished['externalDelivery'],'final disposition')
     final=api_call('/ai-gateway/status/');check(final['providerStatus']=='not_connected','provider status regressed')
-    data={'contractVersion':1,'case':args.case,'layer':'hosted application API' if not local else 'local HTTP','checks':report,
+    seen = {name for name,state in report if state=='ok'}
+    check(seen==(EXPECTED if extended else EXPECTED-EXTENDED), 'incomplete HTTP operation coverage')
+    observed = [event['kind'] for event in final['events'] if event['correlationId']==session]
+    check('conversation.ended' in observed,'missing end event for this authenticated run')
+    if extended:
+        for name in ('lead.updated','booking.created','booking.rescheduled','booking.cancelled'):
+            check(observed.count(name)==1,'wrong count for '+name)
+        check(observed.count('slot.released')==2 and observed.count('lead.created')==2,
+              'expected two released windows and two independent CRM leads')
+    data={'contractVersion':1,'case':args.case,'distinctOperations':len(seen),'sessionEventTypes':sorted(set(observed)),'layer':'hosted application API' if not local else 'local HTTP','checks':report,
           'sameCalendarRecord':True,'scope':'owner MFA + explicitly consented synthetic conversation','state':'closed',
           'provider':'not_connected','unconfiguredExternalChannel':offline['state'],'internalNotification':notice['state'],
-          'newBusinessRecords':{'conversation':1,'contact':1,'lead':1,'booking':1},'externalDeliveries':0,'paidRequests':0}
+          'newBusinessRecords':{'conversation':1,'contact':1,'lead':2 if extended else 1,'booking':1,'wait':int(extended)},
+          'bookingFinalState':'cancelled' if extended else 'held','externalDeliveries':0,'paidRequests':0}
     if args.receipt:
         # Session correlation is a private opaque identifier, not authorization.
         # Never print or include it in the public results summary.
         with os.fdopen(os.open(args.receipt,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w') as fh:
             json.dump({'case':args.case,'correlationId':str(UUID(session))},fh)
     if args.report:args.report.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
-    print('Gateway v1 synthetic normal HTTP:',len(report),'operation assertions; CRM, same calendar, manual handover, replay, honest unavailable external channel and completion passed; no providers.')
+    print('Gateway v1 synthetic normal HTTP:',len(report),'operation assertions,',len(seen),'distinct operations; CRM, same calendar, manual handover, replay, honest unavailable external channel and completion passed; no providers.')
 if __name__=='__main__':main()

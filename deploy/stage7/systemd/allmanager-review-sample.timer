@@ -1,0 +1,10 @@
+[Unit]
+Description=Observe private ALL-manager release pair each minute (no invented catch-up)
+
+[Timer]
+OnCalendar=*-*-* *:*:05 UTC
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

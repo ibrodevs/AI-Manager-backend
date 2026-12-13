@@ -19,7 +19,17 @@ SOURCE_DB = "allmanager_stage7"
 OWNER = "allmanager_bootstrap"
 TARGET_DB_PREFIX = "allmanager_stage7_restore_"
 STAGE7_IDENTITY = "allmanager-stage7"
-WITNESS = """
+# Private *synthetic* cohorts: a same-count restore with changed booking, demo or
+# attachment bytes must fail. Aggregate only fixed-length digests, never file
+# payloads; keep compact evidence below the monitor's 4096-byte receipt limit.
+COHORTS = ("core_clinicticket", "core_appointment", "core_demosession", "core_demotransfer",
+           "core_demotemplate", "core_supportfile", "core_inboxfile", "core_crmleadfile",
+           "core_companylogo", "core_callrecording", "core_widgetinstallation", "core_gatewaysession")
+ROW_DIGESTS = " UNION ALL ".join(
+    f"SELECT '{name}' AS rel, encode(sha256(convert_to(row_to_json(r)::text,'UTF8')),'hex') AS h "
+    f"FROM public.{name} AS r" for name in COHORTS
+)
+WITNESS = f"""
 SELECT json_build_object(
  'migrations', (SELECT count(*) FROM django_migrations),
  'forcedRls', (SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity),
@@ -28,6 +38,10 @@ SELECT json_build_object(
  'clinicTickets', (SELECT count(*) FROM core_clinicticket),
  'supportAttachments', (SELECT count(*) FROM core_supportfile),
  'gatewayEvents', (SELECT count(*) FROM core_gatewayevent),
+ 'protectedCohortsSha256', (
+    SELECT encode(sha256(convert_to(coalesce(string_agg(rel || ':' || h, ';'
+        ORDER BY rel COLLATE "C", h COLLATE "C"), ''), 'UTF8')), 'hex')
+    FROM ({ROW_DIGESTS}) AS protected),
  'gatewaySessionFingerprint', (SELECT md5(coalesce(string_agg(row_to_json(s)::text,'' ORDER BY id),'')) FROM core_gatewaysession s))
 """
 
@@ -39,8 +53,8 @@ def main():
     parser.add_argument("--confirm-isolated-synthetic", action="store_true", required=True)
     args = parser.parse_args()
     env_file = args.private_env.resolve(strict=True)
-    if env_file.stat().st_mode & 0o077:
-        raise SystemExit("The staging environment must have mode 0600 (or more restrictive).")
+    if not env_file.is_file() or env_file.is_relative_to(ROOT.parent.parent) or env_file.stat().st_mode & 0o077:
+        raise SystemExit("Use a private environment file outside the checkout (0600 or stricter).")
     output = args.output.resolve(strict=True)
     if not output.is_dir() or output.stat().st_mode & 0o077 or ROOT.parent.parent in output.parents or output == ROOT.parent.parent:
         raise SystemExit("Choose a private output directory (0700) outside the repository.")

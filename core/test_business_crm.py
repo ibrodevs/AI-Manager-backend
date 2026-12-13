@@ -11,6 +11,7 @@ from . import models as m
 from .auth import issue_session
 from .business_crm_models import CRMContactProfile, CRMContactNote, CRMStatusConfig
 from .middleware import set_tenant
+from .gateway6.event_models import GatewayEvent
 
 P = "/api/v1/business/crm/"
 
@@ -71,6 +72,62 @@ class BusinessCRMTests(TestCase):
         self.assertEqual(self.accountant_api.get(P+"contacts/").status_code, 403)
         self.assertEqual(self.other_api.get(P+"contacts/").data["count"], 0)
         self.assertEqual(self.colleague_api.get(P+"leads/").data["count"], 0)
+
+    def test_legacy_comment_and_owner_delete_have_distinct_safe_audit_entries(self):
+        created = self.owner_api.post("/api/v1/leads/", {"title": "Synthetic private title", "type": "other"}, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        uid = created.data["id"]
+        note = "Synthetic private note"
+        response = self.owner_api.post("/api/v1/commands/commentLead/", {"args": [uid, note]}, format="json")
+        self.assertEqual(response.status_code, 200)
+        event = m.LeadEvent.objects.get(company=self.company, lead_id=uid, action="comment")
+        self.assertEqual(event.comment, note)
+        self.assertEqual(self.owner_api.delete(f"/api/v1/leads/{uid}/").status_code, 204)
+        records = list(m.Audit.objects.filter(company=self.company, entity=uid).order_by("created_at"))
+        self.assertEqual([item.action for item in records], ["lead.create", "lead.comment", "lead.delete"])
+        self.assertEqual(records[1].after, {"eventId": str(event.pk)})
+        self.assertEqual(records[0].after["status"], records[2].before["status"])
+        self.assertTrue(all(item.actor_name == f"user:{self.owner.pk}" and item.ip for item in records))
+        self.assertNotIn("Synthetic private", str([(item.before, item.after) for item in records]))
+
+    def test_legacy_update_reports_only_real_changes_without_copying_customer_content(self):
+        contact = self.contact(self.owner_api, "Synthetic private contact")
+        created = self.owner_api.post("/api/v1/leads/", {
+            "contactId": contact["id"], "title": "Synthetic private request", "type": "other",
+            "payload": {"comment": "Synthetic private payload"},
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        uid = created.data["id"]
+        values = {"status": "lost", "lostReason": "Synthetic private reason", "priority": "urgent"}
+        for _ in range(2):
+            response = self.owner_api.patch(f"/api/v1/leads/{uid}/", values, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+        audit = m.Audit.objects.filter(company=self.company, action="lead.update", entity=uid)
+        self.assertEqual(audit.count(), 1)
+        change = audit.get()
+        self.assertEqual((change.before["status"], change.after["status"]), ("new", "lost"))
+        self.assertEqual((change.before["priority"], change.after["priority"]), ("normal", "urgent"))
+        self.assertIn("lostReason", change.after["fields"])
+        event = m.LeadEvent.objects.get(company=self.company, lead_id=uid, action="status")
+        self.assertEqual((event.before, event.after), (change.before, change.after))
+        self.assertNotIn("Synthetic private", str([change.before, change.after]))
+        self.assertNotIn(contact["phone"], str([change.before, change.after]))
+        self.assertEqual(GatewayEvent.objects.filter(company=self.company, object_id=uid, kind="lead.updated").count(), 1)
+
+    def test_typed_edits_deduplicate_equal_values_but_not_distinct_workflow_stages(self):
+        lead = self.lead(self.owner_api, "Initial", self.contact(self.owner_api, "Synthetic contact"))
+        uid = lead["id"]
+        changes = m.Audit.objects.filter(company=self.company, action="lead.crm_update", entity=uid)
+        baseline = changes.count()
+        for value in ("in_progress", "in_progress", "scheduled", "scheduled"):
+            result = self.patch(self.owner_api, f"leads/{uid}/", {"status": value, "title": "Synthetic private title"})
+            self.assertEqual(result.status_code, 200, result.data)
+            self.assertEqual(result.data["status"], value)
+        rows = list(changes.order_by("created_at"))[baseline:]
+        self.assertEqual([row.after["status"] for row in rows], ["in_progress", "scheduled"])
+        self.assertEqual(rows[0].after["fields"], ["status", "title"])
+        self.assertEqual(rows[1].after["fields"], ["status"])
+        self.assertNotIn("Synthetic private", str([(row.before, row.after) for row in rows]))
 
     def test_admin_assigns_staff_scope_and_role_revokes_access(self):
         contact = self.contact(self.admin_api, "Assigned contact")
@@ -272,6 +329,8 @@ class BusinessCRMTests(TestCase):
         self.assertEqual(self.staff_api.post("/api/v1/commands/updateLead/",
             {"args":[lead["id"],{"status":"won"}]},format="json").status_code,200)
         self.assertEqual(self.staff_api.get(P+path).data["status"],"closed")
+        change = m.Audit.objects.filter(company=self.company, action="lead.update", entity=lead["id"]).latest("created_at")
+        self.assertEqual((change.before["workflowStage"], change.after["workflowStage"]), ("completed", "closed"))
         self.assertEqual(self.patch(self.staff_api,path,{"status":"new"}).status_code,409)
         self.assertEqual(self.patch(self.owner_api,"statuses/",{"labels":{"scheduled":"В календаре"}}).data["transitions"],edges)
 

@@ -500,8 +500,13 @@ def join_wait_locked(c, v, now):
     contact = scoped(m.Contact, c.company, v["contactId"])
     if not contact.phone:
         raise ValidationError("Добавьте номер для связи в карточке контакта.")
-    if ClinicWait.objects.filter(company=c.company, contact=contact, wait__status__in=("waiting", "offered")).exists():
-        raise ValidationError("У пациента уже есть активная запись в листе.")
+    active = ClinicWait.objects.filter(company=c.company, contact=contact, wait__status__in=("waiting", "offered"))
+    if active.exists():
+        # A delayed worker must not force the patient to refresh the overview.
+        # Expire the old intent and offer its slot to existing candidates first.
+        advance_locked(c.company, now)
+        if active.exists():
+            raise ValidationError("У пациента уже есть активная запись в листе.")
     # Legacy columns are intentionally not an additional source of patient identifiers.
     suffix = hashlib.sha256(str(contact.pk).encode()).hexdigest()[:20]
     row = m.Waitlist.objects.create(company=c.company, scope="clinic:" + str((doctor or spec).pk), contact_name="",

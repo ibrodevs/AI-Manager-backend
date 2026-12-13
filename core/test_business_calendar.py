@@ -9,6 +9,8 @@ from rest_framework.test import APIClient
 from . import models as m
 from .auth import issue_session
 from .business_calendar import WEEK
+from .communications.delivery_worker import tick
+from .gateway6.event_models import GatewayEvent
 
 
 BASE = "/api/v1/business/calendar/"
@@ -114,10 +116,70 @@ class BusinessCalendarTests(TestCase):
                         (self.start(14), self.start(14,45), "cancelled"))
         self.assertEqual([x["action"] for x in self.client.get(uri+"history/").data["history"]],
                          ["calendar.cancelled","calendar.moved","calendar.booked","calendar.created"])
-        self.assertEqual(m.Notification.objects.filter(company=self.company, kind="calendar").count(),4)
+        self.assertEqual(tick(restrict_company=self.company.pk)["failed"], 0)
+        notices = m.Notification.objects.filter(company=self.company, user=self.owner)
+        self.assertCountEqual(notices.values_list("kind", flat=True),
+                              ["appointment.created", "calendar", "appointment.moved", "appointment.cancelled"])
+        self.assertEqual(notices.get(kind="calendar").title, "Запись подтверждена")
         self.assertTrue(self.times(self.query())["14:00"]["available"])
         self.assertEqual(self.outside.get(uri).status_code,404)
         self.assertEqual(self.outside.get(uri+"history/").status_code,404)
+
+    def test_profile_opt_out_covers_crm_calendar_and_queue_without_muting_another_operator(self):
+        second, _ = self.login(self.company, "admin")
+        def toggle(enabled):
+            profile = self.client.patch("/api/v1/auth/profile/", {"notifications": enabled}, format="json")
+            self.assertEqual(profile.status_code, 200, profile.data)
+            self.assertIs(profile.data["notifications"], enabled)
+
+        def create_lead():
+            response = self.client.post("/api/v1/leads/", {"title": "Synthetic business enquiry", "type": "other"}, format="json")
+            self.assertEqual(response.status_code, 201, response.data)
+
+        toggle(False)
+        create_lead()
+        first = self.make()
+        self.assertEqual(first.status_code, 201, first.data)
+        confirm = self.client.post(BASE + f"bookings/{first.data['id']}/status/", {"status": "booked"}, format="json")
+        self.assertEqual(confirm.status_code, 200, confirm.data)
+        notes = m.Notification.objects.filter(company=self.company)
+        self.assertFalse(notes.filter(user=self.owner).exists())
+        self.assertEqual(tick(restrict_company=self.company.pk)["failed"], 0)
+        self.assertFalse(notes.filter(user=self.owner).exists())
+        self.assertCountEqual(notes.filter(user=second).values_list("kind", flat=True), ["lead.new", "appointment.created"])
+
+        toggle(True)
+        create_lead()
+        self.assertEqual(self.make(self.start(14)).status_code, 201)
+        self.assertEqual(tick(restrict_company=self.company.pk)["failed"], 0)
+        self.assertCountEqual(notes.filter(user=self.owner).values_list("kind", flat=True),
+                              ["lead.new", "staff.assigned", "appointment.created"])
+
+    def test_note_edits_are_not_moves_and_repeats_do_not_invent_releases(self):
+        uid = self.make().data["id"]
+        url = BASE + f"bookings/{uid}/"
+        for _ in range(2):
+            edit = self.client.post("/api/v1/commands/updateAppointment/",
+                                    {"args": [uid, {"note": "Private draft"}]}, format="json")
+            self.assertEqual(edit.status_code, 200, edit.data)
+        for _ in range(2):
+            edit = self.client.patch(url, {"note": "Private update"}, format="json")
+            self.assertEqual(edit.status_code, 200, edit.data)
+        history = self.client.get(url + "history/").data["history"]
+        self.assertEqual([item["action"] for item in history], ["calendar.updated", "calendar.updated", "calendar.created"])
+        self.assertEqual(history[0]["after"]["fields"], ["note"])
+        self.assertNotIn("Private", str(history))
+        events = GatewayEvent.objects.filter(company=self.company, object_id=uid)
+        self.assertEqual(list(events.values_list("kind", flat=True)), ["booking.created"])
+        for _ in range(2):
+            move = self.client.post("/api/v1/commands/moveAppointment/",
+                                    {"args": [uid, {"startsAt": self.start(14).isoformat()}]}, format="json")
+            self.assertEqual(move.status_code, 200, move.data)
+        self.assertEqual(events.filter(kind="booking.rescheduled").count(), 1)
+        self.assertEqual(events.filter(kind="slot.released").count(), 1)
+        audit = m.Audit.objects.get(company=self.company, entity=uid, action="calendar.moved")
+        self.assertNotEqual(audit.before["startsAt"], audit.after["startsAt"])
+        self.assertEqual(audit.actor_name, f"user:{self.owner.pk}")
 
     def test_specialist_cannot_be_booked_twice_across_resources(self):
         self.assertEqual(self.make().status_code,201)

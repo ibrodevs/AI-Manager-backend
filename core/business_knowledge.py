@@ -1,13 +1,14 @@
 """Company catalogue, questionnaire helpers and published-only knowledge API."""
 import copy
 import re
+from uuid import UUID
 from decimal import Decimal, InvalidOperation
 from datetime import date
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db import transaction
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema, OpenApiTypes
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiTypes
 from rest_framework import serializers
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import MultiPartParser, FormParser
@@ -218,6 +219,7 @@ class FileInput(serializers.Serializer):
 
 
 class EntryUpload(FileInput):
+    requestId=serializers.UUIDField(required=False, help_text="UUID операции, обязателен при background=1.")
     title=serializers.CharField(max_length=160, required=False, allow_blank=True)
     kind=serializers.ChoiceField(choices=("document","dialogue"), default="document")
     category=serializers.CharField(max_length=80, required=False, allow_blank=True)
@@ -288,11 +290,17 @@ def saved_entry(obj):
 
 
 class Entries(APIView):
-    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @extend_schema(parameters=[OpenApiParameter("id", OpenApiTypes.UUID, description="Одна запись каталога.")],
+                   responses=OpenApiTypes.OBJECT)
     def get(self,request):
         ctx=ctx_for(request)
-        qs=KnowledgeEntry.objects.filter(company=ctx.company, deleted_at=None).order_by("-updated_at")
+        qs=KnowledgeEntry.objects.defer("pending_file").filter(company=ctx.company, deleted_at=None).order_by("-updated_at")
         params=request.query_params
+        if "id" in params:
+            try:
+                qs = qs.filter(pk=UUID(params["id"]))
+            except ValueError:
+                raise ValidationError({"id": "Нужен идентификатор записи."}) from None
         if params.get("archive")=="1":
             qs=qs.filter(archived_at__isnull=False)
         else:
@@ -328,6 +336,9 @@ class Entry(APIView):
         m.Company.objects.select_for_update().get(pk=c.company.pk)
         obj=s.obj(c,KnowledgeEntry,entry_id)
         if obj.deleted_at or obj.archived_at: raise NotFound()
+        if obj.status != "ready":
+            from .business_knowledge_worker import UploadConflict
+            raise UploadConflict("Текст ещё не готов. Дождитесь обработки или загрузите файл заново.")
         return Response(saved_entry(save_entry(c,validated(EntryInput,request.data,partial=True),obj)))
 
     @extend_schema(responses={204:None})
@@ -337,6 +348,8 @@ class Entry(APIView):
         m.Company.objects.select_for_update().get(pk=c.company.pk)
         obj=s.obj(c,KnowledgeEntry,entry_id)
         if obj.deleted_at: raise NotFound()
+        from .business_knowledge_worker import cancel_upload
+        cancel_upload(obj)
         obj.deleted_at=timezone.now()
         obj.assistant_allowed=False
         obj.save(update_fields=["deleted_at","assistant_allowed","updated_at"])
@@ -357,6 +370,8 @@ class Archive(APIView):
         m.Company.objects.select_for_update().get(pk=c.company.pk)
         obj=s.obj(c,KnowledgeEntry,entry_id)
         if obj.deleted_at: raise NotFound()
+        from .business_knowledge_worker import cancel_upload
+        cancel_upload(obj)
         obj.archived_at=None if obj.archived_at else timezone.now()
         obj.assistant_allowed=False
         obj.save(update_fields=["archived_at","assistant_allowed","updated_at"])
@@ -377,11 +392,19 @@ class Preview(FileView):
 
 
 class Upload(FileView):
-    @extend_schema(request={"multipart/form-data":EntryUpload},responses={201:OpenApiTypes.OBJECT})
+    @extend_schema(parameters=[OpenApiParameter("background", OpenApiTypes.INT, enum=[0, 1],
+                        description="1: создать черновик в очереди. Статус проверять через entries/?id=UUID.")],
+                   request={"multipart/form-data":EntryUpload}, responses={201:OpenApiTypes.OBJECT})
     @transaction.atomic
     def post(self,request):
         c=ctx_for(request,edit=True)
         attrs=validated(EntryUpload,request.data)
+        background = request.query_params.get("background", "0")
+        if background == "1":
+            from .business_knowledge_worker import submit
+            return Response(saved_entry(submit(c, attrs)), status=201)
+        if background != "0" or "requestId" in attrs:
+            raise ValidationError({"background": "Для фоновой операции укажите background=1."})
         source=extract(attrs.pop("file"))
         attrs["title"]=attrs.get("title") or source["name"]
         attrs["body"]=source["text"]

@@ -13,6 +13,9 @@ class KnowledgeEntry(TenantModel):
     status = models.CharField(max_length=16, default="ready")
     source_name = models.CharField(max_length=160, blank=True)
     source_kind = models.CharField(max_length=12, blank=True)
+    # Sealed staging only; never part of the editable or published contract.
+    pending_file = models.BinaryField(null=True, editable=False)
+    pending_until = models.DateTimeField(null=True, editable=False)
     updated_at = models.DateTimeField(auto_now=True)
     archived_at = models.DateTimeField(null=True, blank=True)
     deleted_at = models.DateTimeField(null=True, blank=True)

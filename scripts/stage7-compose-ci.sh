@@ -96,8 +96,8 @@ PYTHON
 
 silently compose_config "${compose[@]}" config --quiet
 silently start_stack "${compose[@]}" up --build --detach --wait --wait-timeout 175
-for svc in db redis api worker; do wait_healthy "$svc"; done
-echo "Initial internal DB, Redis, API and worker checks healthy."
+for svc in db redis api worker retention; do wait_healthy "$svc"; done
+echo "Initial internal DB, Redis, API, worker and retention checks healthy."
 wait_ready initial
 silently restricted_runtime "${compose[@]}" exec -T api python manage.py check_runtime_db
 silently restricted_worker "${compose[@]}" exec -T worker python manage.py check_runtime_db
@@ -149,7 +149,8 @@ pulse_floor="$(python3 -c 'from datetime import datetime, timezone; print(dateti
 silently start_dependents "${compose[@]}" start api worker retention
 wait_healthy api
 wait_healthy worker
-echo "After restart, internal DB, Redis, API and worker checks healthy."
+wait_healthy retention
+echo "After restart, internal DB, Redis, API, worker and retention checks healthy."
 silently restart_ingress "${compose[@]}" start ingress
 wait_ready restarted
 silently persisted_witness witness get

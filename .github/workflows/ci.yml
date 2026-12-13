@@ -51,6 +51,7 @@ jobs:
               print("PostgreSQL connection verified")
           PYTHON
       - run: python manage.py test core --noinput
+      - run: python -B -m unittest deploy.stage7.test_review
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py spectacular --file /tmp/openapi.yaml --validate --fail-on-warn
       - name: Reject a stale checked-in API contract

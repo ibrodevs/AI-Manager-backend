@@ -40,8 +40,13 @@ def tick(restrict_company=None, budget=50):
     from .inbox import remind_idle
     from .phone import recover_human_timeouts
     from ..telephony import expire_stale_calls
+    from ..business_knowledge_worker import expire_uploads, purge_inactive_uploads
 
     failed = processed = 0
+    try:
+        purge_inactive_uploads(restrict_company)
+    except Exception:
+        failed += 1
     if restrict_company is None:
         try:
             expire_stale_calls()
@@ -54,6 +59,7 @@ def tick(restrict_company=None, budget=50):
                 company = lock_operable_company(company_id)
                 if company is not None and company.status != "suspended":
                     now = timezone.now()
+                    expire_uploads(company_id, now)
                     if company.sphere in ("clinic","polyclinic"):
                         advance_locked(company, now)
                     remind_idle(company_id, at=now)

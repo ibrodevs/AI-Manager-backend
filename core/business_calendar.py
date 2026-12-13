@@ -242,21 +242,38 @@ def booking_snapshot(booking):
     }
 
 
-def trace(ctx, action, booking, before=None):
-    audit = s.audit(ctx, f"calendar.{action}", booking.pk, before, booking_snapshot(booking))
+def trace_booking_edit(ctx, booking, before, changes):
+    if before is None:
+        trace(ctx, "created", booking)
+    elif changes:
+        moved = changes.intersection({"resourceId", "startsAt", "endsAt"})
+        trace(ctx, "moved" if moved else "updated", booking, before, changes=changes)
+
+
+def trace(ctx, action, booking, before=None, *, changes=None):
+    after = booking_snapshot(booking)
+    if changes:
+        after["fields"] = sorted(changes)
+    audit = s.audit(ctx, f"calendar.{action}", booking.pk, before, after)
     event = {"created":"booking.created", "cancelled":"booking.cancelled", "moved":"booking.rescheduled"}.get(action)
     if event:
         from core.gateway6.events import domain_emit
         domain_emit(ctx.company.pk, event, booking.pk, key=audit.pk, occurred_at=audit.created_at)
         if action in ("cancelled","moved") and before and before.get("status") not in NOT_OCCUPYING:
             domain_emit(ctx.company.pk, "slot.released", booking.pk, key=audit.pk, occurred_at=audit.created_at)
-    # Internal operator notice; does not claim customer transport delivery.
-    m.Notification.objects.create(
-        company=ctx.company, user=ctx.user, kind="calendar",
-        title={"created": "Запись создана", "moved": "Запись перенесена", "updated": "Запись обновлена",
-               "booked": "Запись подтверждена", "cancelled": "Запись отменена"}.get(action, "Статус записи изменён"),
-        href="/app/calendar",
-    )
+    # The appointment signal already queues the lifecycle notifications.
+    # Keep local receipts for other staff actions (confirmation, edit, etc.)
+    # but apply the same profile and in-app channel preferences to them.
+    if event and (booking.status in ("booked", "held") or action == "cancelled"):
+        return
+    from .communications.notifications import allowed
+    if ctx.user and allowed(ctx.member, "calendar", "in_app"):
+        m.Notification.objects.create(
+            company=ctx.company, user=ctx.user, kind="calendar",
+            title={"created": "Запись создана", "moved": "Запись перенесена", "updated": "Запись обновлена",
+                   "booked": "Запись подтверждена"}.get(action, "Статус записи изменён"),
+            href="/app/calendar",
+        )
 
 
 def claim(ctx, resource, start, end, appointment=None, *, strict=True):
@@ -416,10 +433,15 @@ def store_booking(ctx, data, pk=None):
         end = booking.ends_at
     if not booking:
         booking = m.Appointment(company=ctx.company, status="held")
-    booking.resource, booking.service, booking.contact, booking.lead = resource, service, contact, lead
-    booking.starts_at, booking.ends_at = start, end
+    values = {"resource": resource, "service": service, "contact": contact, "lead": lead,
+              "starts_at": start, "ends_at": end}
     if "note" in data:
-        booking.note = data["note"]
+        values["note"] = data["note"]
+    changes = s.changed_fields(booking, values)
+    if pk and not changes:
+        return booking
+    for field, value in values.items():
+        setattr(booking, field, value)
     try:
         with transaction.atomic():
             booking.save()
@@ -427,7 +449,7 @@ def store_booking(ctx, data, pk=None):
         if getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None) != "no_overlapping_appointments":
             raise
         raise SlotUnavailable() from None
-    trace(ctx, "moved" if pk and scheduling else "updated" if pk else "created", booking, prev)
+    trace_booking_edit(ctx, booking, prev, changes)
     return booking
 
 

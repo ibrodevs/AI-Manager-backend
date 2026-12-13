@@ -163,9 +163,14 @@ def enforce_lead_transition(c, current, target):
 
 
 def enforce_legacy_lead_transition(c, lead, requested):
-    # Invalid legacy values continue through the existing field validation.
+    # A workflow transition can be real even when the legacy code is unchanged.
+    current = stage(c, lead)
     if isinstance(requested, str) and requested in FROM_LEGACY:
-        enforce_lead_transition(c, stage(c, lead), FROM_LEGACY[requested])
+        target = FROM_LEGACY[requested]
+        enforce_lead_transition(c, current, target)
+        return current, target
+    # Invalid legacy values continue through the existing field validation.
+    return current, current
 
 
 def ctx(request, owner=False):
@@ -720,17 +725,21 @@ def apply_lead(c, row, data):
     old_stage = stage(c, row)
     next_stage = data.get("status", old_stage)
     enforce_lead_transition(c, old_stage, next_stage)
-    before = {"status": old_stage, "assigneeId": str(row.assignee_id or "")}
+    before = service.lead_snapshot(row, old_stage)
+    values = {}
     if "contactId" in data:
-        row.contact = contact_for(c, data["contactId"]) if data["contactId"] else None
+        values["contact"] = contact_for(c, data["contactId"]) if data["contactId"] else None
     if "assigneeId" in data:
-        row.assignee_id = assignee(c, data["assigneeId"])
+        values["assignee_id"] = assignee(c, data["assigneeId"])
     for key in ("title", "type", "priority", "tags"):
         if key in data:
-            setattr(row, key, list(dict.fromkeys(data[key])) if key == "tags" else data[key])
+            values[key] = list(dict.fromkeys(data[key])) if key == "tags" else data[key]
     if "dueAt" in data:
-        row.due_at = data["dueAt"]
-    if "status" in data:
+        values["due_at"] = data["dueAt"]
+    changes = service.changed_fields(row, values)
+    if old_stage != next_stage:
+        # Distinct stages can share one legacy code (e.g. scheduled/in_progress).
+        changes.add("status")
         row.status = TO_LEGACY[next_stage]
         if next_stage in ("completed", "cancelled", "closed"):
             row.closed_at = row.closed_at or timezone.now()
@@ -738,8 +747,12 @@ def apply_lead(c, row, data):
             row.closed_at = None
         CRMLeadWorkflow.objects.update_or_create(company=c.company, lead=row,
             defaults={"stage": next_stage, "legacy_status": row.status})
+    if not changes:
+        return row
+    for field, value in values.items():
+        setattr(row, field, value)
     row.save()
-    after = {"status": next_stage, "assigneeId": str(row.assignee_id or ""), "fields": sorted(data)}
+    after = {**service.lead_snapshot(row, next_stage), "fields": sorted(changes)}
     m.LeadEvent.objects.create(company=c.company, lead=row, actor=c.user,
         action="status" if next_stage != old_stage else "field", before=before, after=after)
     service.audit(c, "lead.crm_update", row.pk, before=before, after=after)

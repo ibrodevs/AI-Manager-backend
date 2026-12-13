@@ -21,6 +21,8 @@ CAPABILITIES = {
     "sales.requests": {OWNER, "sales"},
     "support.tickets": {OWNER, "support"},
     "moderation.review": {OWNER, "moderator"},
+    "incidents.inspect": {OWNER, "support", "engineer"},
+    "incidents.manage": {OWNER},
     "control.open": {OWNER, "sales", "moderator", "support", "finance", "engineer"},
     "company.directory": {OWNER, "sales", "moderator", "support", "finance"},
     "company.status": {OWNER, "moderator"},
@@ -37,7 +39,7 @@ CAPABILITIES = {
 PROCEDURES = {
     "plans.inspect", "support.tickets", "moderation.review", "company.status", "company.history", "account.directory", "account.memberships",
     "account.status", "account.revoke", "account.roles", "control.audit",
-    "control.integrations", "control.errors",
+    "control.integrations", "control.errors", "incidents.manage",
 }
 REASON_PATTERN = re.compile(r"^[A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9 ./_:—-]{7,149}$")
 

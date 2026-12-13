@@ -109,6 +109,31 @@ class ClinicFlowTests(TestCase):
         self.assertFalse(m.Outbox.objects.filter(company=self.company, kind="waitlist_offer").exists())
         self.assertEqual(m.Appointment.objects.filter(company=self.company, status="booked").count(), 2)
 
+    def test_rejoin_at_expiry_does_not_need_a_worker_or_an_overview_read(self):
+        old = self.join(self.a, endsAt=(self.now + timedelta(minutes=2)).isoformat())
+        self.join(self.a, expected=400)
+        self.now += timedelta(minutes=2)
+        current = self.join(self.a)
+        self.assertNotEqual(current["id"], old["id"])
+        self.assertEqual((current["state"], current["position"]), ("waiting", 1))
+        self.join(self.a, expected=400)
+        self.assertEqual(ClinicEvent.objects.filter(company=self.company, kind="waitlist.expired").count(), 1)
+        self.assertEqual(ClinicEvent.objects.filter(company=self.company, kind="waitlist.join").count(), 2)
+
+    def test_rejoining_after_offer_expiry_keeps_existing_candidate_first(self):
+        self.issue()
+        old = self.join(self.a)
+        self.assertEqual(old["state"], "offered")
+        self.now += timedelta(seconds=1)
+        successor = self.join(self.b)
+        self.now += timedelta(minutes=16)
+        new = self.join(self.a)
+        self.assertEqual(new["state"], "waiting")
+        # Check the effects of the POST before an overview read could advance the queue.
+        self.assertEqual(ClinicEvent.objects.filter(company=self.company, kind="waitlist.offer").count(), 2)
+        rows = {item["id"]: item["state"] for item in self.snapshot()["waiting"]}
+        self.assertEqual(rows, {old["id"]: "expired", successor["id"]: "offered", new["id"]: "waiting"})
+
     def test_managed_tickets_share_the_calendar_and_room_without_duplicates(self):
         item = self.issue()["tickets"][0]
         self.issue(expected=400)

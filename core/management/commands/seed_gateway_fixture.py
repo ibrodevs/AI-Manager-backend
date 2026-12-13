@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from core import models as m, services
 from core.auth import cipher
+from core.business_clinic_models import ClinicSpecialty
 from core.gateway6.models import GatewayConsent, GatewayTenantPolicy
 from core.identity_models import AccountProfile, VerifiedContact
 from core.management.commands.seed_business_fixture import HOURS, related_rows
@@ -70,12 +71,15 @@ class Command(BaseCommand):
         AccountProfile.objects.create(user=user,terms_version='stage2-v1',terms_accepted_at=timezone.now())
         m.MFADevice.objects.create(user=user,encrypted_secret=cipher().encrypt(seed.encode()).decode(),confirmed=True)
         set_tenant(COMPANY)
-        c=m.Company.objects.create(pk=COMPANY,name='Stage 6 Gateway Lab',sphere='service',status='active',ai_mode='off',
+        c=m.Company.objects.create(pk=COMPANY,name='Stage 6 Gateway Lab',sphere='polyclinic',status='active',ai_mode='off',
             timezone='Asia/Bishkek',country='KG',contact_email=email,hours=HOURS)
         c.organization=m.Organization.objects.create(company=c,name=c.name);c.save(update_fields=['organization'])
         member=m.Membership.objects.create(company=c,user=user,role='owner')
         q=SimpleNamespace(company=c,user=user,member=member,META={})
         related_rows('ONBOARDING',c)
+        # A real, empty clinic directory is needed to exercise the normal
+        # consent-based waitlist. Never widen this capability on service tenants.
+        specialty = ClinicSpecialty.objects.create(company=c, name='Синтетическая специальность')
         staff=m.Staff.objects.get(company=c);service=m.Service.objects.get(company=c)
         staff.service_ids=[str(service.pk)];staff.save(update_fields=['service_ids'])
         resource=m.Resource.objects.create(company=c,branch=staff.branch,staff=staff,name='Тестовый специалист')
@@ -99,7 +103,7 @@ class Command(BaseCommand):
                 granted_by=user,expires_at=access['ends_at'])
             case_map[key] = str(grant.pk)
         payload={'contractVersion':1,'companyId':str(c.pk),'resourceId':str(resource.pk),'serviceId':str(service.pk),
-                 'timezone':c.timezone,'consents':case_map}
+                 'timezone':c.timezone,'consents':case_map,'specialtyId':str(specialty.pk)}
         def emit_file():
             fd=os.open(manifest,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
             with os.fdopen(fd,'w') as fp: json.dump(payload,fp)

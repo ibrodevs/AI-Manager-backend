@@ -14,7 +14,7 @@ from core.communications.models_delivery import CommunicationsWorkerHeartbeat, D
 from core.platform_access import DEPARTMENTS, platform_roles, set_departments
 from .access import (CAPABILITIES, OWNER, _setting, audit_internal, company_directory,
                      company_scope, require_internal)
-from .access_models import PlatformOperationAudit
+from .access_models import PlatformIncident, PlatformOperationAudit
 
 STATUSES = ("onboarding", "moderation", "active", "suspended", "closed")
 
@@ -53,6 +53,13 @@ class ControlWorkerOutput(serializers.Serializer):
     checked_at = serializers.DateTimeField()
     failed_count = serializers.IntegerField()
     processed_count = serializers.IntegerField()
+
+
+class ControlIncidentCounters(serializers.Serializer):
+    open = serializers.IntegerField()
+    inProgress = serializers.IntegerField()
+    resolved = serializers.IntegerField()
+    total = serializers.IntegerField()
 
 
 class ControlAuditOutput(serializers.Serializer):
@@ -94,6 +101,7 @@ SCHEMAS = {
         companies=serializers.DictField(child=serializers.IntegerField(), required=False),
         companyCount=serializers.IntegerField(required=False), accountCount=serializers.IntegerField(required=False),
         activeAccountCount=serializers.IntegerField(required=False),
+        incidentCounters=ControlIncidentCounters(required=False),
         supportCount=serializers.IntegerField(required=False), workers=ControlWorkerOutput(many=True, required=False))),
     "companies": result_schema("Companies", nested_schema("CompanyPage", items=ControlCompanyOutput(many=True),
                                                   nextOffset=serializers.IntegerField(allow_null=True))),
@@ -235,6 +243,8 @@ class InternalDashboard(APIView):
                 pass
             else:
                 result["supportCount"] = support.objects.count()
+        if roles & CAPABILITIES["incidents.inspect"]:
+            result["incidentCounters"] = PlatformIncident.counters()
         if roles & CAPABILITIES["control.errors"]:
             # Aggregate operational facts only; no tickets, provider payloads or tracebacks.
             result["workers"] = list(CommunicationsWorkerHeartbeat.objects.order_by("name")

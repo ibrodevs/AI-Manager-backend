@@ -3485,6 +3485,15 @@ paths:
   /api/v1/business/knowledge/documents/upload/:
     post:
       operationId: api_v1_business_knowledge_documents_upload_create
+      parameters:
+      - in: query
+        name: background
+        schema:
+          type: integer
+          enum:
+          - 0
+          - 1
+        description: '1: создать черновик в очереди. Статус проверять через entries/?id=UUID.'
       tags:
       - api
       requestBody:
@@ -3506,6 +3515,13 @@ paths:
   /api/v1/business/knowledge/entries/:
     get:
       operationId: api_v1_business_knowledge_entries_retrieve
+      parameters:
+      - in: query
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Одна запись каталога.
       tags:
       - api
       security:
@@ -8270,6 +8286,240 @@ paths:
               schema:
                 $ref: '#/components/schemas/PlatformControlMeResponse'
           description: ''
+  /api/v1/platform-management/incidents/:
+    get:
+      operationId: platform_incidents_list
+      description: Counters cover the full registry; total and pagination refer to
+        the filtered list.
+      parameters:
+      - in: query
+        name: component
+        schema:
+          enum:
+          - web
+          - api
+          - database
+          - worker
+          - integrations
+          type: string
+          minLength: 1
+        description: |-
+          * `web` - web
+          * `api` - api
+          * `database` - database
+          * `worker` - worker
+          * `integrations` - integrations
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 25
+      - in: query
+        name: offset
+        schema:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          default: 0
+      - in: query
+        name: severity
+        schema:
+          enum:
+          - low
+          - medium
+          - high
+          - critical
+          type: string
+          minLength: 1
+        description: |-
+          * `low` - low
+          * `medium` - medium
+          * `high` - high
+          * `critical` - critical
+      - in: query
+        name: status
+        schema:
+          enum:
+          - open
+          - in_progress
+          - resolved
+          type: string
+          minLength: 1
+        description: |-
+          * `open` - open
+          * `in_progress` - in_progress
+          * `resolved` - resolved
+      tags:
+      - Internal control
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlIncidentsResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+    post:
+      operationId: platform_incidents_register
+      description: An identical signal returns its current state. Changed registration
+        data conflicts.
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterIncident'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RegisterIncident'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RegisterIncident'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlIncidentRegistrationResponse'
+          description: ''
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlIncidentRegistrationResponse'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+  /api/v1/platform-management/incidents/{incident_id}/:
+    patch:
+      operationId: platform_incidents_transition
+      description: Requires status, current version and reason. open → in_progress
+        → resolved.
+      parameters:
+      - in: path
+        name: incident_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeIncident'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChangeIncident'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChangeIncident'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlIncidentResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
   /api/v1/platform-management/marketing/intake/:
     get:
       operationId: api_v1_platform_management_marketing_intake_retrieve
@@ -10772,6 +11022,31 @@ components:
           format: uuid
       required:
       - challengeId
+    ChangeIncident:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/ChangeIncidentStatusEnum'
+        version:
+          type: integer
+          maximum: 3
+          minimum: 1
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+      required:
+      - reason
+      - status
+      - version
+    ChangeIncidentStatusEnum:
+      enum:
+      - in_progress
+      - resolved
+      type: string
+      description: |-
+        * `in_progress` - in_progress
+        * `resolved` - resolved
     CodeEnum:
       enum:
       - start
@@ -10940,6 +11215,20 @@ components:
       - browserToken
       - code
       - state
+    ComponentEnum:
+      enum:
+      - web
+      - api
+      - database
+      - worker
+      - integrations
+      type: string
+      description: |-
+        * `web` - web
+        * `api` - api
+        * `database` - database
+        * `worker` - worker
+        * `integrations` - integrations
     ConfigurationInput:
       type: object
       properties:
@@ -11207,6 +11496,22 @@ components:
       required:
       - action
       - created_at
+    ControlIncidentCounters:
+      type: object
+      properties:
+        open:
+          type: integer
+        inProgress:
+          type: integer
+        resolved:
+          type: integer
+        total:
+          type: integer
+      required:
+      - inProgress
+      - open
+      - resolved
+      - total
     ControlIntegrationOutput:
       type: object
       properties:
@@ -11953,6 +12258,10 @@ components:
         file:
           type: string
           format: uri
+        requestId:
+          type: string
+          format: uuid
+          description: UUID операции, обязателен при background=1.
         title:
           type: string
           maxLength: 160
@@ -12386,6 +12695,52 @@ components:
             format: uri
       required:
       - idempotencyKey
+    IncidentResult:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        signalKey:
+          type: string
+        component:
+          $ref: '#/components/schemas/ComponentEnum'
+        severity:
+          $ref: '#/components/schemas/SeverityEnum'
+        status:
+          $ref: '#/components/schemas/IncidentResultStatusEnum'
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - component
+      - createdAt
+      - id
+      - resolvedAt
+      - severity
+      - signalKey
+      - status
+      - updatedAt
+      - version
+    IncidentResultStatusEnum:
+      enum:
+      - open
+      - in_progress
+      - resolved
+      type: string
+      description: |-
+        * `open` - open
+        * `in_progress` - in_progress
+        * `resolved` - resolved
     IntakeAccepted:
       type: object
       properties:
@@ -14729,6 +15084,8 @@ components:
           type: integer
         activeAccountCount:
           type: integer
+        incidentCounters:
+          $ref: '#/components/schemas/ControlIncidentCounters'
         supportCount:
           type: integer
         workers:
@@ -14799,6 +15156,59 @@ components:
       - capabilities
       - roles
       - tenantAccessGranted
+    PlatformControlIncidentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/IncidentResult'
+        total:
+          type: integer
+        nextOffset:
+          type: integer
+          nullable: true
+        canManage:
+          type: boolean
+        counters:
+          $ref: '#/components/schemas/ControlIncidentCounters'
+      required:
+      - canManage
+      - counters
+      - items
+      - nextOffset
+      - total
+    PlatformControlIncidentRegistration:
+      type: object
+      properties:
+        incident:
+          $ref: '#/components/schemas/IncidentResult'
+        replayed:
+          type: boolean
+      required:
+      - incident
+      - replayed
+    PlatformControlIncidentRegistrationResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlIncidentRegistration'
+      required:
+      - result
+    PlatformControlIncidentResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/IncidentResult'
+      required:
+      - result
+    PlatformControlIncidentsResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/PlatformControlIncidentPage'
+      required:
+      - result
     PlatformControlIntegrationHealth:
       type: object
       properties:
@@ -15093,6 +15503,26 @@ components:
           type: string
           writeOnly: true
           maxLength: 128
+    RegisterIncident:
+      type: object
+      properties:
+        signalKey:
+          type: string
+          maxLength: 16
+          pattern: ^(INC|OPS)-[0-9]{4,12}$
+        component:
+          $ref: '#/components/schemas/ComponentEnum'
+        severity:
+          $ref: '#/components/schemas/SeverityEnum'
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+      required:
+      - component
+      - reason
+      - severity
+      - signalKey
     RegisterInput:
       type: object
       properties:
@@ -15454,6 +15884,18 @@ components:
           pattern: ^[A-Za-z0-9_@.+-]{1,120}$
       required:
       - target
+    SeverityEnum:
+      enum:
+      - low
+      - medium
+      - high
+      - critical
+      type: string
+      description: |-
+        * `low` - low
+        * `medium` - medium
+        * `high` - high
+        * `critical` - critical
     SlotResult:
       type: object
       properties:

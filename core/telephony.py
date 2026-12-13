@@ -418,14 +418,19 @@ def _finish_call(call, target, occurred, reason, outcome):
 
 def expire_stale_calls(now=None):
     """Frees lines of calls whose gateway stopped renewing the lease. Runs from beat (TEL 20).
-    Uses only the sweeper policy: it cannot read calls of companies outside this lease check."""
+    Select only stale rows, then write each result inside its own company's RLS scope."""
+    from .gateway6.events import call_lifecycle
+    from .platform5.access import company_scope
+
     now = now or timezone.now()
     finished = 0
     with transaction.atomic():
         _set_guc("app.voice_sweeper", "on")
-        for call in m.Call.objects.select_for_update().filter(
+        expired = list(m.Call.objects.select_for_update().filter(
             state__in=OPEN_STATES, lease_expires_at__lt=now
-        ):
+        ))
+        _set_guc("app.voice_sweeper", "off")
+        for call in expired:
             call.state = "failed"
             call.end_reason = "gateway_lost"
             call.ended_at = call.lease_expires_at
@@ -435,13 +440,12 @@ def expire_stale_calls(now=None):
                 call.duration_s = max(0, int((call.ended_at - call.connected_at).total_seconds()))
                 call.billed_seconds = _billed_seconds(call.duration_s)
             call.lease_expires_at = None
-            call.save()
-            from .gateway6.events import call_lifecycle
-            from .platform5.access import company_scope
+            # The terminal image is no longer visible to the sweeper policy.
+            # Use the tenant of the previously locked row, never callback data.
             with company_scope(call.company_id):
+                call.save()
                 call_lifecycle(call, finished=True, missed=call.connected_at is None, occurred_at=call.ended_at)
             finished += 1
-        _set_guc("app.voice_sweeper", "off")
     return finished
 
 

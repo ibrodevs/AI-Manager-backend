@@ -48,6 +48,9 @@ class CommsGatewayTests(TestCase):
         return result
 
     def test_metadata_artifacts_stay_local_and_operator_controls_dialog(self):
+        self._metadata_artifacts_stay_local_and_operator_controls_dialog()
+
+    def _metadata_artifacts_stay_local_and_operator_controls_dialog(self):
         msg = self.operation("save_message",body="Synthetic outbound artifact")
         self.assertFalse(msg["externalDelivery"])
         self.assertEqual(msg["state"],"saved_local")
@@ -122,6 +125,9 @@ class CommsGatewayTests(TestCase):
         self.assertIsNotNone(first.processed_at)
 
     def test_inbox_and_phone_emit_only_persisted_lifecycle(self):
+        self._inbox_and_phone_emit_only_persisted_lifecycle()
+
+    def _inbox_and_phone_emit_only_persisted_lifecycle(self):
         thread,msg,_ = inbox.ingest(self.company.pk,"widget","s6-demo-thread","s6-input-id","Synthetic message")
         self.assertTrue(GatewayEvent.objects.filter(company=self.company,kind="message.received",object_id=msg.pk).exists())
         call = m.Call.objects.create(company=self.company,conversation=thread,caller="",state="received")
@@ -136,6 +142,9 @@ class CommsGatewayTests(TestCase):
         self.assertEqual(found,{"call.started","call.answered","call.ended","call.transferred"})
 
     def test_calendar_knowledge_configuration_and_crm_source_hooks(self):
+        self._calendar_knowledge_configuration_and_crm_source_hooks()
+
+    def _calendar_knowledge_configuration_and_crm_source_hooks(self):
         from types import SimpleNamespace
         from core import services as svc
         from core.business_calendar import booking_snapshot, trace
@@ -174,6 +183,9 @@ class CommsGatewayTests(TestCase):
         self.assertTrue(own.filter(object_id=lead.pk,kind="lead.updated").exists())
 
     def test_widget_ack_is_actual_sent_and_missed_is_classified(self):
+        self._widget_ack_is_actual_sent_and_missed_is_classified()
+
+    def _widget_ack_is_actual_sent_and_missed_is_classified(self):
         from types import SimpleNamespace
         c = SimpleNamespace(company=self.company,user=self.owner,member=self.membership,META={})
         conversation,_,_ = inbox.ingest(self.company.pk,"widget","s6-receipt-thread","s6-receipt-input","Synthetic incoming")
@@ -187,3 +199,29 @@ class CommsGatewayTests(TestCase):
         call.state, call.outcome, call.ended_at = "failed", "missed", timezone.now()
         call.save(update_fields=["state","outcome","ended_at"])
         self.assertTrue(GatewayEvent.objects.filter(company=self.company,object_id=call.pk,kind="call.missed").exists())
+
+    def test_all_21_event_types_reach_the_same_internal_consumer(self):
+        """Exercise producers, not a registry loop calling emit() on their behalf."""
+        expected = {
+            "call.started", "call.answered", "call.ended", "call.missed", "call.transferred",
+            "message.received", "message.sent", "conversation.started", "conversation.ended",
+            "conversation.handover", "lead.created", "lead.updated", "booking.created",
+            "booking.cancelled", "booking.rescheduled", "slot.released", "knowledge.updated",
+            "knowledge.published", "assistant.config_updated", "notification.sent", "integration.failed",
+        }
+        self._metadata_artifacts_stay_local_and_operator_controls_dialog()
+        self._inbox_and_phone_emit_only_persisted_lifecycle()
+        self._calendar_knowledge_configuration_and_crm_source_hooks()
+        self._widget_ack_is_actual_sent_and_missed_is_classified()
+        # A synthetic uncertain receipt. Do not call a provider or retry the delivery.
+        unknown = enqueue(self.company.pk, "inbox.provider_reply", "fixture:unknown-all",
+                          {"message_id": str(uuid4())})
+        transition(unknown, Outcome.unknown("ack_unknown"))
+        self.assertEqual(tick(restrict_company=self.company.pk, budget=250)["failed"], 0)
+        unknown.refresh_from_db()
+        self.assertEqual((unknown.status, unknown.attempts), ("unknown", 0))
+        events = GatewayEvent.objects.filter(company=self.company)
+        self.assertEqual(EVENTS, expected)
+        self.assertEqual(set(events.values_list("kind", flat=True)), expected)
+        self.assertFalse(events.exclude(schema_version=1).exists())
+        self.assertFalse(events.filter(processed_at=None).exists())

@@ -6,6 +6,9 @@ release report. Save the current service/database/worker versions before any
 switch. This profile has persistent volumes but it is not a claim that anyone
 has paid for, owns or is operating a permanent hosted environment.
 
+For a one-host Linux installation with verified private TLS, Next.js, paired
+release checks and minute sampling, see [private review setup](STAGE7_PRIVATE_REVIEW.md).
+
 ## Launch in a dedicated host/account
 
 1. Checkout the backend candidate at its exact SHA. Use a new host or dedicated
@@ -92,9 +95,9 @@ has paid for, owns or is operating a permanent hosted environment.
   time-to-offer as separate indicators. A non-overlapping `retention` service
   runs `cleanup_demonstration` on startup and hourly under the separate worker
   credential; errors exit nonzero for supervision, and logs contain only purge
-  counts. Monitor the timestamp of successful cleanup separately (while demo
-  is enabled, alert after two missed hours). Do not use a cleanup run to infer
-  deletion in an older or hosted environment; verify against its own data.
+  counts. The retention health check requires a successful cleanup marker
+  within two hours (no future timestamps); alert on unhealthy or missing service.
+  Do not use a cleanup run to infer deletion in an older or hosted environment; verify against its own data.
 - CRM attachments, support files, logos and **synthetic audio bytes** stay
   in protected PostgreSQL, accessible via existing authorized Django routes
   rather than a public media volume. This is a restricted staging storage
@@ -127,9 +130,9 @@ has paid for, owns or is operating a permanent hosted environment.
 ## Back up, restore and roll back
 
 - Put the host in a short controlled synthetic quiet window: pause seed jobs,
-  external browser tests and new inputs, stop worker to avoid changing witness
-  counts. Do not stop an active production process. In an existing backup dir
-  owned by the operator and mode 0700 on an encrypted filesystem outside the
+  external browser tests and new inputs, stop worker and retention to avoid
+  changing restore witnesses. Do not stop an active production process.
+  In an existing backup dir owned by the operator and mode 0700 on an encrypted filesystem outside the
   repo, run only against this named local synthetic Compose project:
 
   ```sh
@@ -137,9 +140,11 @@ has paid for, owns or is operating a permanent hosted environment.
   ```
 
   CLI uses a matched container client, custom archive, checksum, fresh separate
-  restore DB, `ON_ERROR_STOP`, and counts plus a gateway-session witness.
-  Resumes should happen under a separate operator step (start the worker,
-  confirm its fresh heartbeat). Archive contains encrypted app values and
+  restore DB, `ON_ERROR_STOP`, counts, a gateway-session witness and an additional SHA-256
+  over 12 protected synthetic cohorts (including bookings, attachments and demo
+  transfers). This is a selected content witness, not complete logical equivalence.
+  Resumes should happen under a separate operator step (start worker and
+  retention, confirm their fresh health checks). Archive contains encrypted app values and
   fixture secrets/hashes: never put it in a conventional shared artifact or
   Git. Store deployment secret versions separately in approved secret custody.
   Back up private external blobs and object versions separately if storage is
