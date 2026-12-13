@@ -1013,13 +1013,22 @@ def command(c, name, a):
     if name == "updateAppointment":
         return serialize(s.book(c, a[1], a[0]))
     if name == "setAppointmentStatus":
-        from .business_calendar import set_status
+        from .business_calendar import BookingState, checked, set_status
         s.demand(c, "edit_ops")
+        if len(a) != 2:
+            raise ValidationError({"args": "Укажите идентификатор и решение по записи."})
         appt = s.obj(c, m.Appointment, a[0])
-        state = serializers.ChoiceField(
-            choices=["booked", "cancelled", "done", "no_show"]
-        ).run_validation(a[1])
-        return serialize(set_status(c, appt.pk, state))
+        # Keep the snapshot inside the decision: old servers reject an object
+        # as a status, whereas they silently ignore additional arguments.
+        if isinstance(a[1], dict):
+            data = checked(BookingState, a[1])
+            if "expected" not in data:
+                raise ValidationError({"expected": "Передайте просмотренный снимок записи."})
+            state, expected = data["status"], data["expected"]
+        else:
+            state = BookingState().fields["status"].run_validation(a[1])
+            expected = None
+        return serialize(set_status(c, appt.pk, state, expected=expected))
     if name in {"addToWaitlist", "offerToNext", "cancelTicket", "resolveOffer"}:
         raise NotFound("Талоны и лист ожидания доступны в модуле поликлиники.")
     if name in [

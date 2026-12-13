@@ -366,3 +366,70 @@ class BusinessCalendarTests(TestCase):
         self.assertEqual(form.status_code, 400, form.data)
         self.assertEqual(m.Appointment.objects.get(pk=booking["id"]).status, "held")
         self.assertEqual(self.client.post(url, {"status": "booked"}, format="json").status_code, 200)
+
+    def test_calendar_command_reviews_the_same_slot_as_the_typed_endpoint(self):
+        _, second = self.login(self.company, "admin")
+        pk = self.make().json()["id"]
+        url = BASE + f"bookings/{pk}/"
+        command = "/api/v1/commands/setAppointmentStatus/"
+
+        def observed():
+            slots = self.client.get("/api/v1/read/getCalendar/").json()["appointments"]
+            return self.expected(next(row for row in slots if row["id"] == pk))
+
+        def decide(state, expected):
+            return self.client.post(command, {"args": [pk, {"status": state, "expected": expected}]}, format="json")
+
+        shown = observed()
+        moved = second.patch(url, {"startsAt": self.start(14).isoformat()}, format="json")
+        self.assertEqual(moved.status_code, 200, moved.data)
+        for state in ("booked", "cancelled"):
+            stale = decide(state, shown)
+            self.assertEqual((stale.status_code, stale.json()["code"]), (409, "booking_changed"))
+        fresh = observed()
+        self.assertEqual(fresh, self.expected(moved.json()))
+        self.assertEqual(fresh["status"], "held")
+        self.assertEqual(m.Audit.objects.filter(company=self.company, entity=pk).count(), 2)
+        self.assertFalse(m.Notification.objects.filter(company=self.company, kind="calendar").exists())
+        booked = decide("booked", fresh)
+        self.assertEqual(booked.status_code, 200, booked.data)
+        self.assertEqual(booked.json(), self.client.get(url).json())
+        self.assertEqual(booked.json()["status"], "booked")
+
+        # A board action after another move cannot decide on the new booking.
+        on_board = observed()
+        move = second.post("/api/v1/commands/moveAppointment/",
+                           {"args": [pk, {"startsAt": self.start(15).isoformat()}]}, format="json")
+        self.assertEqual(move.status_code, 200, move.data)
+        self.assertEqual(move.json()["status"], "booked")
+        for state in ("done", "no_show", "cancelled"):
+            stale = decide(state, on_board)
+            self.assertEqual((stale.status_code, stale.json()["code"]), (409, "booking_changed"))
+        current = observed()
+        self.assertEqual(current, self.expected(move.json()))
+        self.assertEqual(decide("done", current).status_code, 400)  # The new time is still in the future.
+        self.assertEqual(decide("cancelled", current).status_code, 200)
+        history = self.client.get(url + "history/").json()["history"]
+        self.assertEqual([row["action"] for row in history], ["calendar.cancelled", "calendar.moved",
+                         "calendar.booked", "calendar.moved", "calendar.created"])
+
+    def test_calendar_command_requires_the_snapshot_only_for_the_reviewed_form(self):
+        worker, staff = self.login(self.company, "staff", [self.branch.pk])
+        lead = m.Lead.objects.create(company=self.company, number=103, title="Synthetic visit",
+                                     contact=self.contact, assignee=worker)
+        booking = self.make(leadId=str(lead.pk)).json()
+        pk, expected = booking["id"], self.expected(booking)
+        command = "/api/v1/commands/setAppointmentStatus/"
+        valid = {"status": "booked", "expected": expected}
+        for args in ([pk, {"status": "booked"}], [pk, {**valid, "expected": None}],
+                     [pk, {**valid, "expected": {}}], [pk, {"expected": expected}],
+                     [pk, {**valid, "expected": {k: v for k, v in expected.items() if k != "leadId"}}],
+                     [pk, {**valid, "note": "not a status field"}], [pk, "booked", expected]):
+            result = self.client.post(command, {"args": args}, format="json")
+            self.assertEqual((result.status_code, result.json()["code"]), (400, "invalid"))
+        self.assertEqual(staff.post(command, {"args": [pk, valid]}, format="json").status_code, 403)
+        self.assertEqual(m.Appointment.objects.get(pk=pk).status, "held")
+        self.assertFalse(m.Audit.objects.filter(company=self.company, action="calendar.booked").exists())
+        legacy = self.client.post(command, {"args": [pk, "booked"]}, format="json")
+        self.assertEqual(legacy.status_code, 200, legacy.data)
+        self.assertEqual(legacy.json()["status"], "booked")
