@@ -24,6 +24,7 @@ from rest_framework import status
 
 from . import models as m
 from .middleware import set_tenant
+from .isolation import tenant_cache_key
 from .serializers import phone as normalize_phone
 
 log = logging.getLogger("core.telephony")
@@ -142,7 +143,7 @@ def admission_reasons(company):
 
 
 def cached_admission(company):
-    key = f"voice-admission:{company.pk}"
+    key = tenant_cache_key(company.pk, "voice-admission")
     cached = cache.get(key)
     if cached is not None:
         return cached
@@ -197,6 +198,8 @@ def route_call(data):
         locked = m.Company.objects.select_for_update().filter(pk=number.company_id).first()
         if not locked:
             return {"allowed": False, "reason": "unknown_route"}
+        if locked.status in ("closed", "suspended") or locked.archived_at:
+            return {"allowed": False, "reason": "company_inactive"}
         admission = cached_admission(locked)
         existing = m.Call.objects.filter(company=locked, external_id=external_id).first()
         if existing:
@@ -210,6 +213,17 @@ def route_call(data):
             return _route_answer(locked, existing, token, admission)
 
         reasons = list(admission["reasons"])
+        from .platform5.plans_guard import PlanDenied, QuotaExceeded, ensure_capability, ensure_limit
+        try:
+            entitlement=ensure_capability(locked.pk,"features","phone",lock=False)
+            if entitlement:
+                ensure_capability(locked.pk,"channels","phone",lock=False)
+                ensure_limit(locked.pk,"lines",lock=False,access=entitlement)
+                ensure_limit(locked.pk,"minutes",lock=False,access=entitlement)
+        except PlanDenied:
+            reasons.insert(0,"plan_phone_disabled")
+        except QuotaExceeded:
+            reasons.insert(0,"plan_phone_limit")
         if not reasons:
             subscription_lines = admission["linesTotal"] or 0
             if _open_calls(locked, number) >= max(number.lines, 1):
@@ -279,7 +293,9 @@ def run_call_turn(call_id, token, data):
     call = authorize_session(call_id, token)
     with transaction.atomic():
         set_tenant(call.company_id)
-        company = m.Company.objects.get(pk=call.company_id)
+        company = m.Company.objects.filter(pk=call.company_id, archived_at__isnull=True).exclude(status__in=("closed", "suspended")).first()
+        if company is None:
+            raise PermissionDenied("Компания недоступна.")
         conv = call.conversation
         if conv is None:
             conv = m.Conversation.objects.create(company=company, channel="phone", external_id=call.external_id or str(call.pk))
@@ -402,14 +418,19 @@ def _finish_call(call, target, occurred, reason, outcome):
 
 def expire_stale_calls(now=None):
     """Frees lines of calls whose gateway stopped renewing the lease. Runs from beat (TEL 20).
-    Uses only the sweeper policy: it cannot read calls of companies outside this lease check."""
+    Select only stale rows, then write each result inside its own company's RLS scope."""
+    from .gateway6.events import call_lifecycle
+    from .platform5.access import company_scope
+
     now = now or timezone.now()
     finished = 0
     with transaction.atomic():
         _set_guc("app.voice_sweeper", "on")
-        for call in m.Call.objects.select_for_update().filter(
+        expired = list(m.Call.objects.select_for_update().filter(
             state__in=OPEN_STATES, lease_expires_at__lt=now
-        ):
+        ))
+        _set_guc("app.voice_sweeper", "off")
+        for call in expired:
             call.state = "failed"
             call.end_reason = "gateway_lost"
             call.ended_at = call.lease_expires_at
@@ -419,9 +440,12 @@ def expire_stale_calls(now=None):
                 call.duration_s = max(0, int((call.ended_at - call.connected_at).total_seconds()))
                 call.billed_seconds = _billed_seconds(call.duration_s)
             call.lease_expires_at = None
-            call.save()
+            # The terminal image is no longer visible to the sweeper policy.
+            # Use the tenant of the previously locked row, never callback data.
+            with company_scope(call.company_id):
+                call.save()
+                call_lifecycle(call, finished=True, missed=call.connected_at is None, occurred_at=call.ended_at)
             finished += 1
-        _set_guc("app.voice_sweeper", "off")
     return finished
 
 
@@ -486,6 +510,8 @@ def record_transfer_result(call, transfer_id, result, wait_ms):
         attempt.status = "answered"
         attempt.answered_at = now
         attempt.save()
+        from .gateway6.events import call_lifecycle
+        call_lifecycle(call, transferred=True, occurred_at=now, transfer_key=attempt.pk)
         return {"status": "answered", "message": "", "leadNumber": None, "needsPhone": False}
     attempt.status = result
     conv = call.conversation

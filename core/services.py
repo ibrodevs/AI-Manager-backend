@@ -8,9 +8,10 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError, PermissionDenied, NotFound
 from rest_framework import serializers
 from . import models as m
-from .serializers import serialize, serializer_for, phone
+from .serializers import camel, serialize, serializer_for, phone
 
-BLOCKS = json.loads((Path(__file__).parent / "questionnaire.json").read_text())
+# Packaged Russian JSON is UTF-8 independently of the operating system locale.
+BLOCKS = json.loads((Path(__file__).parent / "questionnaire.json").read_text(encoding="utf-8"))
 DEFAULT_ASSISTANT = dict(
     voice="ru-female-1",
     speed=1,
@@ -77,15 +78,34 @@ def is_service(ctx):
 
 
 def audit(ctx, action, entity, before=None, after=None):
-    m.Audit.objects.create(
+    if is_service(ctx):
+        actor = ctx.actor_name
+    elif action.startswith(("lead.", "calendar.")):
+        # Stable staff reference, not a copied name or sign-in address.
+        actor = f"user:{ctx.user.pk}"
+    else:
+        actor = ctx.user.get_full_name() or ctx.user.email
+    item = m.Audit.objects.create(
         company=ctx.company,
-        actor_name=ctx.actor_name if is_service(ctx) else (ctx.user.get_full_name() or ctx.user.email),
+        actor_name=actor,
         action=action,
         entity=str(entity),
         before=before,
         after=after,
         ip=ctx.META.get("REMOTE_ADDR"),
     )
+    if action.startswith("kb.") and action not in ("kb.publish", "kb.rollback"):
+        from core.gateway6.events import domain_emit
+        from uuid import UUID
+        try:
+            target = UUID(str(entity))
+        except ValueError:
+            target = ctx.company.pk
+        domain_emit(ctx.company.pk, "knowledge.updated", target, key=item.pk, occurred_at=item.created_at)
+    if action == "assistant.update":
+        from core.gateway6.events import domain_emit
+        domain_emit(ctx.company.pk, "assistant.config_updated", entity, key=item.pk, occurred_at=item.created_at)
+    return item
 
 
 def demand(ctx, action):
@@ -124,6 +144,12 @@ def rows(ctx, model):
         m.Message,
     ]:
         demand(ctx, "ops")
+    if model is m.Contact:
+        from .business_crm_models import CRMContactProfile
+
+        qs = qs.exclude(pk__in=CRMContactProfile.objects.filter(
+            company=ctx.company, archived_at__isnull=False,
+        ).values("contact_id"))
     if ctx.member.role == "staff":
         if model in [m.Lead, m.Call, m.Conversation]:
             qs = qs.filter(assignee=ctx.user)
@@ -132,6 +158,9 @@ def rows(ctx, model):
         if model is m.Contact:
             qs = qs.filter(
                 Q(created_by=ctx.user)
+                | Q(pk__in=CRMContactProfile.objects.filter(
+                    company=ctx.company, assignee=ctx.user,
+                ).values("contact_id"))
                 | Q(lead__assignee=ctx.user)
                 | Q(conversation__assignee=ctx.user)
                 | Q(call__assignee=ctx.user)
@@ -152,7 +181,17 @@ def obj(ctx, model, id, lock=False):
         raise NotFound("Объект не найден.")
 
 
-def save(ctx, model, data, instance=None, readonly=(), **save_kwargs):
+def changed_fields(instance, values):
+    """Compare typed values in memory; persist only server-known field names."""
+    fields = set()
+    for key, value in values.items():
+        column = instance._meta.get_field(key).attname
+        if getattr(instance, column) != getattr(value, "pk", value):
+            fields.add(camel(column))
+    return fields
+
+
+def save(ctx, model, data, instance=None, readonly=(), *, changes=None, **save_kwargs):
     s = serializer_for(model, readonly)(
         instance,
         data=data,
@@ -160,17 +199,34 @@ def save(ctx, model, data, instance=None, readonly=(), **save_kwargs):
         context={"company": ctx.company},
     )
     s.is_valid(raise_exception=True)
+    if changes is not None and instance is not None:
+        changes.update(changed_fields(instance, s.validated_data))
+        if not changes:
+            return instance
     return s.save(company=ctx.company, **save_kwargs)
 
 
-def draft(company):
-    return m.Questionnaire.objects.get_or_create(
-        company=company, status="draft", defaults={"version": 1}
-    )[0]
+def draft(company, *, read_only=False):
+    with transaction.atomic():
+        current = m.Questionnaire.objects.filter(company=company, status="draft").first()
+        if current:
+            return current
+        if not read_only:
+            m.Company.objects.select_for_update().get(pk=company.pk)
+            current = m.Questionnaire.objects.filter(company=company, status="draft").first()
+            if current:
+                return current
+        last = m.Questionnaire.objects.filter(company=company).order_by("-version").first()
+        # Dashboard reads need the same defaults without creating a draft or taking a write lock.
+        values = dict(company=company, status="draft", version=last.version + 1 if last else 1,
+                      fields=last.fields.copy() if last else {})
+        return m.Questionnaire(**values) if read_only else m.Questionnaire.objects.create(**values)
 
 
-def kb_state(ctx):
-    q = draft(ctx.company)
+def kb_state(ctx, *, read_only=False):
+    from . import business_knowledge as kb
+
+    q = draft(ctx.company, read_only=read_only)
     tables = {
         key: serialize(model.objects.filter(company=ctx.company), True)
         for key, model in [
@@ -185,23 +241,25 @@ def kb_state(ctx):
         for k in ["services", "staff", "faq"]
     }
     score = 0
+    available = 0
     weights = {"required": 2, "recommended": 1, "optional": 0.5}
+    mode = (m.Assistant.objects.filter(company=ctx.company).values_list("settings",flat=True).first() or {}).get("mode","leads")
+    sphere = q.fields.get("company.sphere") or ctx.company.sphere
+    not_applicable = q.fields.get(kb.NA_KEY,{})
+    progress_by_block = {}
     for b in BLOCKS:
         if b.get("table"):
-            progress = min(
-                1,
-                count[b["table"]] / {"services": 5, "staff": 2, "faq": 10}[b["table"]],
-            )
+            progress = min(1,count[b["table"]] / {"services":5,"staff":2,"faq":10}[b["table"]])
         else:
-            total = sum(weights[f["level"]] for f in b["fields"])
-            progress = (
-                sum(weights[f["level"]] for f in b["fields"] if q.fields.get(f["key"]))
-                / total
-                if total
-                else 0
-            )
+            applicable = [f for f in kb.scope_fields(b,q.fields,sphere) if kb.applicable(f,q.fields,mode) and (f["key"] not in not_applicable or kb.is_required(f,q.fields,mode))]
+            total = sum(weights[f["level"]] for f in applicable)
+            if not total:
+                continue
+            progress = sum(weights[f["level"]] for f in applicable if kb.filled(q.fields.get(f["key"]))) / total
         score += b["weight"] * progress
-    q.completeness = math.floor(score + 0.5)
+        available += b["weight"]
+        progress_by_block[b["id"]] = round(100 * progress)
+    q.completeness = math.floor(score * 100 / available + 0.5) if available else 0
     versions = list(
         m.Questionnaire.objects.filter(company=ctx.company).order_by("-version")
     )
@@ -211,13 +269,15 @@ def kb_state(ctx):
         status=v.status,
         publishedAt=v.published_at.isoformat() if v.published_at else None,
         completeness=v.completeness,
+        author=(v.snapshot or {}).get("publication", {}).get("author"),
     )
     old = published.fields if published else {}
-    return dict(
+    state = dict(
         draft=meta(q),
         published=meta(published) if published else None,
         versions=[meta(v) for v in versions],
         fields=q.fields,
+        sphere=sphere, mode=mode, staffTransfer=q.fields.get(kb.STAFF_TRANSFER,{}), notApplicable=not_applicable, blockProgress=progress_by_block,
         fieldSources={k: "manual" for k in q.fields},
         changedSincePublish=[
             k for k in set(q.fields) | set(old) if q.fields.get(k) != old.get(k)
@@ -228,28 +288,37 @@ def kb_state(ctx):
         **tables,
     )
 
+    state["missingRequired"] = required_missing(state,mode)
+    state["contradictions"] = kb.contradictions(state)
+    return state
+
 
 def required_missing(state, mode="leads"):
+    from . import business_knowledge as kb
+
     missing = []
+    values=state["fields"]
     for b in BLOCKS:
-        if b["key"] == "booking" and mode not in ["booking", "semi"]:
-            continue
-        for f in b["fields"]:
-            if (
-                f["level"] == "required"
-                and not f.get("requiredWhen")
-                and not state["fields"].get(f["key"])
-            ):
+        for f in kb.scope_fields(b,values,state.get("sphere","other")):
+            if kb.is_required(f,values,mode) and not kb.filled(values.get(f["key"])):
                 missing.append(f["key"])
-    if not state["services"]:
+    if kb.filled(values.get("promo.text")) and not kb.promo_period(values.get("promo.dates")) and "promo.dates" not in missing:
+        missing.append("promo.dates")
+    services = [row for row in state.get("services",[]) if row.get("active",True) and row.get("name","").strip()]
+    if not services:
         missing.append("services")
-    if len([x for x in state["faq"] if x["active"]]) < 10:
+    if mode in {"booking","semi"} and any(not row.get("durationMin") for row in services):
+        missing.append("services.duration")
+    if len({row["question"].strip().casefold() for row in state.get("faq",[]) if row.get("active",True) and row.get("question","").strip() and row.get("shortAnswer","").strip()})<10:
         missing.append("faq")
     return missing
 
 
 @transaction.atomic
 def publish(ctx, rollback=None):
+    from . import business_knowledge as kb
+    from copy import deepcopy
+
     demand(ctx, "publish")
     m.Company.objects.select_for_update().get(pk=ctx.company.pk)
     state = kb_state(ctx)
@@ -263,28 +332,11 @@ def publish(ctx, rollback=None):
         )
         if not old:
             raise NotFound("Версия не найдена.")
-        q.fields = old.fields
-        q.snapshot = old.snapshot
+        q.fields = {**old.fields, **{key:value for key,value in q.fields.items() if key in {kb.PROMOTION_WINDOWS,kb.STAFF_TRANSFER}}}
+        q.snapshot = deepcopy(old.snapshot)
         q.completeness = old.completeness
-        # Recreate stable IDs before validating cross-table links. Services and
-        # staff can refer to each other through JSON ID lists.
-        tables = [("branches", m.Branch), ("services", m.Service),
-                  ("staff", m.Staff), ("faq", m.Faq)]
-        for key, model in tables:
-            for row in old.snapshot.get(key, []):
-                existing = model.objects.filter(company=ctx.company, pk=row["id"]).first()
-                data = {k: v for k, v in row.items() if k not in ["id", "createdAt"]}
-                if model is m.Service:
-                    data = {**data, "staffIds": []}
-                save(ctx, model, data, existing or model(id=row["id"], company=ctx.company))
-        for key, model in tables:
-            for row in old.snapshot.get(key, []):
-                save(ctx, model,
-                     {k: v for k, v in row.items() if k not in ["id", "createdAt"]},
-                     model.objects.get(company=ctx.company, pk=row["id"]))
-            model.objects.filter(company=ctx.company).exclude(
-                pk__in=[row["id"] for row in old.snapshot.get(key, [])]
-            ).delete()
+        # Restore the published content, not operational data. Resurrecting
+        # a branch, employee or service would bypass its own lifecycle.
     else:
         missing = required_missing(state, assistant(ctx)["mode"])
         if missing:
@@ -301,6 +353,12 @@ def publish(ctx, rollback=None):
         q.snapshot["fields"] = q.fields.copy()
         q.snapshot["services"] = [x for x in state["services"] if x["active"]]
         q.snapshot["faq"] = [x for x in state["faq"] if x["active"]]
+        q.snapshot["knowledge"] = kb.knowledge_snapshot(ctx)
+        q.snapshot["staffTransfer"] = kb.staff_snapshot(ctx,q.fields)
+        from .gateway6.ops_info import publication_facts
+
+        q.snapshot["gatewayFacts"] = publication_facts(ctx.company)
+    q.snapshot["publication"] = {"author":ctx.user.get_full_name() or ctx.user.email,"restoredFrom":rollback}
     m.Questionnaire.objects.filter(company=ctx.company, status="published").update(
         status="archived"
     )
@@ -314,6 +372,8 @@ def publish(ctx, rollback=None):
         completeness=q.completeness,
     )
     audit(ctx, "kb.rollback" if rollback else "kb.publish", q.version)
+    from core.gateway6.events import domain_emit
+    domain_emit(ctx.company.pk, "knowledge.published", q.pk, key=q.pk, occurred_at=q.published_at)
     return q.version
 
 
@@ -322,10 +382,22 @@ def assistant(ctx):
     return {**DEFAULT_ASSISTANT, **a.settings}
 
 
+def lead_snapshot(row, stage=None):
+    """Operational workflow values only. Free text and customer attributes stay in CRM."""
+    return {
+        "status": stage or row.status, "type": row.type, "priority": row.priority,
+        "assigneeId": str(row.assignee_id or ""),
+        "dueAt": row.due_at.isoformat() if row.due_at else None,
+        "closedAt": row.closed_at.isoformat() if row.closed_at else None,
+    }
+
+
 @transaction.atomic
-def new_lead(ctx, data, source="manual", source_id=None):
+def new_lead(ctx, data, source="manual", source_id=None, *, staff_manual=False, staff_chat=False):
     if not is_service(ctx):
-        demand(ctx, "edit_ops")
+        # The scoped Inbox command verifies and locks staff's conversation
+        # before intentionally permitting creation under this trusted flag.
+        demand(ctx, "ops" if staff_manual and source == "manual" or staff_chat and source == "chat" else "edit_ops")
     company = m.Company.objects.select_for_update().get(pk=ctx.company.pk)
     contact = None
     if data.get("phone"):
@@ -337,6 +409,9 @@ def new_lead(ctx, data, source="manual", source_id=None):
                 "channels": ["phone" if source != "chat" else "widget"],
             },
         )
+        from .business_crm import canonical_contact
+
+        contact = canonical_contact(company, contact)
     clean = {
         k: v
         for k, v in data.items()
@@ -363,24 +438,9 @@ def new_lead(ctx, data, source="manual", source_id=None):
         actor_kind="service" if is_service(ctx) else "user",
         action="created",
     )
-    recipients = (
-        [ctx.user]
-        if ctx.user
-        else [
-            x.user
-            for x in m.Membership.objects.select_related("user").filter(
-                company=company, role__in=["owner", "admin", "staff"], disabled_at=None
-            )
-        ]
-    )
-    for recipient in recipients:
-        m.Notification.objects.create(
-            company=company,
-            user=recipient,
-            kind="lead_new",
-            title=lead.title,
-            href=f"/app/leads?open={lead.id}",
-        )
+    # The tenant-scoped post_save signal already queues lead.new and,
+    # if assigned, staff.assigned. Do not create a second notice containing
+    # the raw title outside the recipient preferences and delivery history.
     # Durable queue; no fake external delivery without a configured provider.
     m.Outbox.objects.create(
         company=company,
@@ -388,7 +448,7 @@ def new_lead(ctx, data, source="manual", source_id=None):
         payload={"leadId": str(lead.id)},
         idempotency_key=f"lead:{lead.id}",
     )
-    audit(ctx, "lead.create", lead.id)
+    audit(ctx, "lead.create", lead.id, after=lead_snapshot(lead))
     return lead
 
 
@@ -403,9 +463,17 @@ def update_lead(ctx, id, patch):
             raise PermissionDenied("Менеджер может менять только статус своей заявки.")
         if patch["status"] == "lost" and not patch.get("lostReason"):
             raise ValidationError({"lostReason": "Укажите причину отказа."})
-    before = serialize(lead)
+    before = lead_snapshot(lead)
+    changes = set()
+    if "status" in patch:
+        from .business_crm import enforce_legacy_lead_transition
+
+        current_stage, next_stage = enforce_legacy_lead_transition(ctx, lead, patch["status"])
+        if current_stage != next_stage:
+            changes.add("status")
+            before["workflowStage"] = current_stage
     patch = patch.copy()
-    if patch.get("status") in ["won", "lost"]:
+    if patch.get("status") in ["won", "lost"] and (patch["status"] != lead.status or not lead.closed_at):
         patch["closedAt"] = timezone.now().isoformat()
     lead = save(
         ctx,
@@ -413,22 +481,35 @@ def update_lead(ctx, id, patch):
         patch,
         lead,
         readonly=["number", "source", "source_id", "contact", "created_at"],
+        changes=changes,
     )
+    if not changes:
+        return lead
+    after = {**lead_snapshot(lead), "fields": sorted(changes)}
+    if "status" in changes:
+        from .business_crm_models import CRMLeadWorkflow
+
+        if "workflowStage" in before:
+            after["workflowStage"] = next_stage
+        CRMLeadWorkflow.objects.filter(company=ctx.company, lead=lead).delete()
     m.LeadEvent.objects.create(
         company=ctx.company,
         lead=lead,
         actor=ctx.user,
-        action="status" if "status" in patch else "field",
+        action="status" if "status" in changes else "field",
         before=before,
-        after=serialize(lead),
+        after=after,
     )
-    audit(ctx, "lead.update", lead.id, before, serialize(lead))
+    audit(ctx, "lead.update", lead.id, before, after)
     return lead
 
 
 @transaction.atomic
 def book(ctx, data, id=None):
+    from .business_calendar import (aware_quarter, booking_snapshot, claim, lock_company,
+                                    permitted_service, resource_for, trace_booking_edit, transition_rules, SlotUnavailable)
     demand(ctx, "edit_ops")
+    ctx.company = lock_company(ctx)
     a = obj(ctx, m.Appointment, id, True) if id else None
     if not isinstance(data, dict):
         raise ValidationError("Ожидается объект записи.")
@@ -436,13 +517,11 @@ def book(ctx, data, id=None):
     if set(data) - allowed:
         raise ValidationError("Неизвестные поля записи.")
     resource_id = data.get("resourceId", str(a.resource_id) if a else None)
-    resource = obj(ctx, m.Resource, resource_id, True)
-    from django.utils.dateparse import parse_datetime
-
+    resource = resource_for(ctx, resource_id)
+    obj(ctx, m.Resource, resource_id, True)
+    from .business_calendar import zone_for
     start_value = data.get("startsAt", a.starts_at.isoformat() if a else "")
-    start = parse_datetime(start_value) if isinstance(start_value, str) else None
-    if not start or timezone.is_naive(start) or start.timestamp() % 900:
-        raise ValidationError("Шаг записи — 15 минут, время с часовым поясом.")
+    start = aware_quarter(start_value, zone_for(ctx))
     if start <= timezone.now():
         raise ValidationError("Укажите будущую дату и время.")
     duration = data.get(
@@ -450,16 +529,12 @@ def book(ctx, data, id=None):
     )
     if not isinstance(duration, int) or not 15 <= duration <= 720 or duration % 15:
         raise ValidationError("Длительность от 15 до 720 минут с шагом 15 минут.")
-    end = start + timedelta(minutes=duration)
-    conflicts = m.Appointment.objects.filter(
-        company=ctx.company, resource=resource, starts_at__lt=end, ends_at__gt=start
-    ).exclude(status__in=["cancelled", "no_show"])
     if a:
-        conflicts = conflicts.exclude(pk=a.pk)
-    if conflicts.exists():
-        raise ValidationError("Время занято. Выберите другой слот.")
-    if a and a.status in ["done", "no_show", "cancelled", "blocked"]:
-        raise ValidationError("Эту запись нельзя перенести.")
+        transition_rules(ctx, a, action="move")
+        if a.status == "blocked":
+            raise ValidationError("Эту блокировку нельзя перенести.")
+    prior = booking_snapshot(a)
+    changes = set()
     contact = a.contact if a else None
     blocked = data.get("block", False) if not a else a.status == "blocked"
     if not isinstance(blocked, bool):
@@ -469,6 +544,10 @@ def book(ctx, data, id=None):
         service = obj(ctx, m.Service, service_id)
         if not service.active:
             raise ValidationError({"serviceId": "Услуга недоступна."})
+        # Configured services always determine their duration, including old callers.
+        if service.duration_min:
+            permitted_service(ctx, resource, service)
+            duration = service.duration_min
         name = serializers.CharField(min_length=2, max_length=100).run_validation(
             data.get("contactName", a.contact.name if a and a.contact else None)
         ).strip()
@@ -481,58 +560,27 @@ def book(ctx, data, id=None):
         if contact.name != name:
             contact.name = name
             contact.save(update_fields=["name"])
+            changes.add("contactName")
+    end = start + timedelta(minutes=duration)
+    try:
+        claim(ctx, resource, start, end, a, strict=False)
+    except SlotUnavailable:
+        # Preserve the older command's validation status; typed v1 calendar uses 409.
+        raise ValidationError("Время занято. Выберите другой слот.") from None
     clean = dict(
         resourceId=str(resource.id),
         startsAt=start.isoformat(),
         endsAt=end.isoformat(),
         contactId=str(contact.id) if contact else None,
-        status="blocked" if blocked else "held",
+        status="blocked" if blocked else (a.status if a else "held"),
         note=data.get("note", a.note if a else ""),
     )
     if not blocked:
         clean["serviceId"] = str(service.id)
-    a = save(ctx, m.Appointment, clean, a)
-    audit(ctx, "appointment.move" if id else "appointment.create", a.id)
+    a = save(ctx, m.Appointment, clean, a, changes=changes)
+    trace_booking_edit(ctx, a, prior, changes)
     return a
 
-
-@transaction.atomic
-def offer_next(company, scope):
-    m.Company.objects.select_for_update().get(pk=company.pk)
-    now = timezone.now()
-    m.Ticket.objects.filter(company=company, status="closed", opens_at__lte=now).update(
-        status="open"
-    )
-    ticket = (
-        m.Ticket.objects.select_for_update()
-        .filter(company=company, specialty=scope, status="open", starts_at__gt=now)
-        .order_by("starts_at")
-        .first()
-    )
-    waiting = (
-        m.Waitlist.objects.select_for_update()
-        .filter(company=company, scope=scope, status="waiting")
-        .order_by("position", "created_at")
-        .first()
-    )
-    if not ticket or not waiting:
-        return None
-    waiting.status = "offered"
-    waiting.ticket = ticket
-    waiting.offered_at = now
-    waiting.expires_at = now + timedelta(minutes=15)
-    waiting.save()
-    ticket.status = "offered"
-    ticket.contact_name = waiting.contact_name
-    ticket.contact_phone = waiting.contact_phone
-    ticket.save()
-    m.Outbox.objects.create(
-        company=company,
-        kind="waitlist_offer",
-        payload={"waitlistId": str(waiting.id), "phone": waiting.contact_phone},
-        idempotency_key=f"offer:{waiting.id}:{ticket.id}",
-    )
-    return waiting
 
 
 def usage(ctx):

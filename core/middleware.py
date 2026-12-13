@@ -1,6 +1,6 @@
 from django.db import connection, transaction
 
-LONG_RUNNING_PATHS = ("/api/v1/assistant/turns/",)
+LONG_RUNNING_PATHS = ("/api/v1/assistant/turns/", "/api/v1/auth/google/complete/")
 
 
 def _is_long_running(path):
@@ -27,18 +27,9 @@ class TenantMiddleware:
         with transaction.atomic():
             # Default deny. API sets company only after verified membership.
             with connection.cursor() as cursor:
-                cursor.execute("SELECT set_config('app.company_id', '', true)")
-                cursor.execute(
-                    "SELECT set_config('app.platform_admin', %s, true)",
-                    [
-                        "true"
-                        if request.path.startswith("/admin/")
-                        and request.user.is_authenticated
-                        and request.user.is_superuser
-                        and request.session.get("admin_mfa")
-                        else "false"
-                    ],
-                )
+                cursor.execute("SELECT set_config('app.company_id', '', true), "
+                               "set_config('app.user_id', '', true), "
+                               "set_config('app.platform_admin', 'false', true)")
             return self.get_response(request)
 
 

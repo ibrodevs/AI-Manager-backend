@@ -8,3 +8,5 @@ class CoreConfig(AppConfig):
     def ready(self):
         import_module("core.schema")
         import_module("core.signals")
+        import_module("core.communications.notification_events")
+        import_module("core.gateway6.events")

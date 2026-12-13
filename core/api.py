@@ -2,8 +2,7 @@ import hashlib, json, re, uuid
 from datetime import timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
-import pyotp
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import get_user_model
 from django.db import transaction, IntegrityError
 from django.db.models import Q, Max
 from django.utils import timezone
@@ -11,155 +10,58 @@ from rest_framework import serializers, viewsets
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.views import APIView, exception_handler as drf_exception_handler
+from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiTypes
 from . import models as m
-from .auth import cipher, digest, issue_session, requires_mfa
+from .auth import digest
+from .identity_views import LoginView, lock_account, revoke_all, revoke_family
+from .erasure import remove_delivery_state
 from .middleware import set_tenant
-from .serializers import serialize, serializer_for, phone
+from .pagination import SEARCH_PARAMETER, search_rows
+from .isolation import runtime_database_issues, tenant_cache_key
+from .serializers import CALL_INTERNAL, camel, serialize, serializer_for, phone
 from . import services as s
-
-
-def exception_handler(exc, context):
-    from django.core.exceptions import ValidationError as DjangoValidationError
-
-    if isinstance(exc, DjangoValidationError):
-        return Response({"detail": "Проверьте формат полей."}, status=400)
-    if isinstance(exc, IntegrityError):
-        return Response(
-            {"detail": "Конфликт данных. Обновите страницу и повторите."}, status=409
-        )
-    if isinstance(exc, (IndexError, KeyError, TypeError, ValueError)):
-        return Response({"detail": "Некорректные параметры запроса."}, status=400)
-    return drf_exception_handler(exc, context)
 
 
 def context(request):
     wanted = request.headers.get("X-Company-ID")
     memberships = m.Membership.objects.filter(
-        user=request.user, disabled_at=None
+        user=request.user, disabled_at=None, removed_at=None
     ).order_by("created_at")
     if wanted:
         try:
             memberships = memberships.filter(company_id=uuid.UUID(wanted))
         except ValueError:
             raise NotFound()
-    member = memberships.first()
-    if not member:
-        raise NotFound("Компания не найдена.")
-    set_tenant(member.company_id)
-    request.member = member
-    request.company = member.company
-    return request
-
-
-class LoginInput(serializers.Serializer):
-    email = serializers.EmailField()
-    password = serializers.CharField(max_length=200, write_only=True)
-    otp = serializers.CharField(max_length=6, required=False, allow_blank=True)
-
-
-class LoginView(APIView):
-    permission_classes = [AllowAny]
-    authentication_classes = []
-
-    @extend_schema(
-        request=LoginInput,
-        responses={
-            200: inline_serializer(
-                "LoginResponse",
-                {
-                    "token": serializers.CharField(required=False),
-                    "mfaRequired": serializers.BooleanField(required=False),
-                    "setupSecret": serializers.CharField(required=False),
-                },
-            )
-        },
-    )
-    @transaction.atomic
-    def post(self, request):
-        v = LoginInput(data=request.data)
-        v.is_valid(raise_exception=True)
-        user = authenticate(
-            username=v.validated_data["email"].lower(),
-            password=v.validated_data["password"],
-        )
-        if not user:
-            return Response({"detail": "Неверный email или пароль."}, status=401)
-        # Set user context before membership RLS. No tenant data is exposed here.
-        from django.db import connection
-
-        if connection.vendor == "postgresql":
-            with connection.cursor() as c:
-                c.execute("SELECT set_config('app.user_id', %s, true)", [str(user.pk)])
-        members = m.Membership.objects.filter(user=user, disabled_at=None)
-        if not members.exists():
-            return Response({"detail": "Нет доступа к компании."}, status=403)
-        privileged = requires_mfa(user)
-        if privileged:
-            device = m.MFADevice.objects.select_for_update().filter(user=user).first()
-            if not device:
-                device = m.MFADevice.objects.create(
-                    user=user,
-                    encrypted_secret=cipher()
-                    .encrypt(pyotp.random_base32().encode())
-                    .decode(),
-                )
-            secret = cipher().decrypt(device.encrypted_secret.encode()).decode()
-            otp = v.validated_data.get("otp", "")
-            if not otp:
-                return Response(
-                    {
-                        "mfaRequired": True,
-                        **(
-                            {
-                                "setupSecret": secret,
-                                "setupUri": pyotp.TOTP(secret).provisioning_uri(
-                                    user.email, issuer_name="ALL-менеджер"
-                                ),
-                            }
-                            if not device.confirmed
-                            else {}
-                        ),
-                    }
-                )
-            counter = int(timezone.now().timestamp()) // 30
-            if not pyotp.TOTP(secret).verify(otp) or counter <= device.last_counter:
-                return Response(
-                    {"detail": "Неверный или уже использованный код 2FA."}, status=400
-                )
-            device.confirmed = True
-            device.last_counter = counter
-            device.save()
-        token = issue_session(user, privileged)
-        member = members.first()
+    for member in memberships:
         set_tenant(member.company_id)
-        m.Audit.objects.create(
-            company_id=member.company_id,
-            actor_name=user.email,
-            action="auth.login",
-            entity="session",
-            ip=request.META.get("REMOTE_ADDR"),
-        )
-        return Response({"token": token})
+        company = m.Company.objects.filter(pk=member.company_id, archived_at__isnull=True).exclude(status__in=("closed", "suspended")).first()
+        if company:
+            request.member = member
+            request.company = company
+            if request.method not in ("GET","HEAD","OPTIONS"):
+                from .platform5.plans_guard import check_request_entitlement
+                check_request_entitlement(company.pk,request)
+            return request
+    raise NotFound("Компания не найдена.")
 
 
 @extend_schema(responses=OpenApiTypes.OBJECT)
 class SessionView(APIView):
     def get(self, request):
-        c = context(request)
-        return Response(
-            dict(
-                userId=str(c.user.pk),
-                companyId=str(c.company.pk),
-                email=c.user.email,
-                member=serialize(c.member),
-            )
-        )
+        try:
+            c = context(request)
+        except NotFound:
+            if request.headers.get("X-Company-ID"):
+                raise
+            c = None
+        return Response(dict(userId=str(request.user.pk), companyId=str(c.company.pk) if c else None,
+                             email=request.user.email, member=serialize(c.member) if c else None))
 
+    @transaction.atomic
     def delete(self, request):
-        request.auth.revoked_at = timezone.now()
-        request.auth.save(update_fields=["revoked_at"])
+        user = lock_account(request.user)
+        revoke_family(user, request.auth)
         return Response(status=204)
 
 
@@ -173,17 +75,17 @@ class SessionsView(APIView):
                     "createdAt": x.created_at,
                     "expiresAt": x.expires_at,
                     "current": x.pk == request.auth.pk,
+                    "refreshExpiresAt": x.refresh_expires_at,
                 }
                 for x in m.AccessSession.objects.filter(
-                    user=request.user, revoked_at=None, expires_at__gt=timezone.now()
-                )
+                    user=request.user, revoked_at=None
+                ).filter(Q(expires_at__gt=timezone.now()) | Q(refresh_expires_at__gt=timezone.now())).order_by("-created_at")
             ]
         )
 
+    @transaction.atomic
     def delete(self, request):
-        m.AccessSession.objects.filter(user=request.user, revoked_at=None).update(
-            revoked_at=timezone.now()
-        )
+        revoke_all(lock_account(request.user))
         return Response(status=204)
 
 
@@ -271,7 +173,7 @@ def analytics(c, days):
         transfers=dict(
             total=len(transfers),
             share=len(transfers) / len(calls) if calls else 0,
-            answered=0,
+            answered=None,  # Historical data do not record confirmed human pickup on transfer.
             reasons={},
         ),
     )
@@ -353,6 +255,19 @@ def read(c, name, id=None, days=30):
         model = READ_MODELS[name]
         if model is m.Company:
             return serialize(c.company)
+        if model is m.Membership:
+            rows = model.objects.filter(company=c.company, disabled_at__isnull=True).select_related("user").order_by("created_at")
+            if c.member.role in ("staff", "accountant"):
+                rows = rows.filter(user=c.user)
+            if c.member.role == "admin":
+                return [dict(id=str(row.pk), userId=str(row.user_id), name=row.user.get_full_name() or row.user.email,
+                             role=row.role, permissions={}, branchIds=[], disabledAt=None) for row in rows]
+            return serialize(rows, True)
+        if model is m.Branch:
+            rows = model.objects.filter(company=c.company, archived_at__isnull=True).order_by("created_at")
+            if c.member.role in ("staff", "accountant"):
+                rows = rows.filter(pk__in=c.member.branch_ids if c.member.role == "staff" else [])
+            return serialize(rows, True)
         if model is m.Invoice:
             s.demand(c, "billing")
         if model is m.Audit:
@@ -372,14 +287,36 @@ def read(c, name, id=None, days=30):
         if c.member.role not in ["owner", "admin"]:
             raise PermissionDenied()
         return s.assistant(c)
-    if name == "getCurrentPlan":
-        sub = (
-            m.Subscription.objects.filter(company=c.company)
-            .order_by("-period_start")
-            .first()
-        )
-        return sub.plan if sub and sub.plan else s.DEFAULT_PLAN
+    if name in ("getCurrentPlan", "getOperationalPlan"):
+        s.demand(c, "billing" if name == "getCurrentPlan" else "edit_ops")
+        from .platform5.plans_guard import current, is_active
+        assignment = current(c.company.pk)
+        if assignment:
+            limits=assignment.version.limits
+            modes=limits.get("assistantModes",[]) if is_active(assignment) else []
+            if name=="getOperationalPlan":
+                return {"modes":modes}
+            return {"key":assignment.version.plan.code,"name":assignment.version.label,
+                    "priceMinor":None,"currency":assignment.version.currency or c.company.currency,
+                    "minutes":limits.get("minutes") or 0,"aiDialogs":limits.get("dialogs") or 0,
+                    "lines":limits.get("lines") or 0,"modes":modes}
+        sub = m.Subscription.objects.filter(company=c.company).order_by("-period_start").first()
+        plan = sub.plan if sub and sub.plan else s.DEFAULT_PLAN
+        if name == "getOperationalPlan":
+            modes = plan.get("modes", []) if isinstance(plan, dict) else []
+            return {"modes": [mode for mode in modes if isinstance(mode, str)] if isinstance(modes, list) else []}
+        return plan
     if name == "getUsage":
+        s.demand(c, "billing")
+        from .platform5.plans_guard import current, quotas
+        assignment=current(c.company.pk)
+        if assignment:
+            usage=quotas(c.company.pk,assignment)
+            return {"minutesUsed":usage["minutes"]["used"],"minutesTotal":usage["minutes"]["limit"] or 0,
+                    "dialogsUsed":usage["dialogs"]["used"],"dialogsTotal":usage["dialogs"]["limit"] or 0,
+                    "linesBusy":usage["lines"]["used"],"linesTotal":usage["lines"]["limit"] or 0,
+                    "periodStart":assignment.starts_at,"periodEnd":assignment.ends_at,
+                    "overagePolicy":"stop_ai","forecast":None}
         return s.usage(c)
     if name == "getPlans":
         # Prices are assigned by platform staff; do not invent commercial terms.
@@ -398,7 +335,7 @@ def read(c, name, id=None, days=30):
             raise PermissionDenied()
         return []
     if name == "getSidebarStats":
-        q = s.kb_state(c) if c.member.role in ["owner", "admin"] else None
+        q = s.kb_state(c, read_only=True) if c.member.role in ["owner", "admin"] else None
         return dict(
             newUnassignedLeads=m.Lead.objects.filter(
                 company=c.company, status="new", assignee=None
@@ -417,12 +354,11 @@ def read(c, name, id=None, days=30):
             for key, model in [
                 ("resources", m.Resource),
                 ("appointments", m.Appointment),
-                ("tickets", m.Ticket),
-                ("waitlist", m.Waitlist),
                 ("services", m.Service),
                 ("branches", m.Branch),
             ]
         }
+        calendar.update(tickets=[], waitlist=[])  # Clinic records have a dedicated registrar-only API.
         calendar["services"] = [service for service in calendar["services"] if service["active"]]
         return calendar
     if name == "getCall":
@@ -477,20 +413,31 @@ def read(c, name, id=None, days=30):
     if name == "getAnalytics":
         return analytics(c, days)
     if name == "getOverview":
-        s.demand(c, "ops")
+        from .business_onboarding import owner_overview
+
+        s.demand(c, "edit_ops")
         tz = ZoneInfo(c.company.timezone)
         today = timezone.now().astimezone(tz).date()
         yesterday = today - timedelta(days=1)
         calls = list(s.rows(c, m.Call))
         leads = list(s.rows(c, m.Lead))
-        q = s.kb_state(c) if c.member.role != "staff" else None
+        q = s.kb_state(c, read_only=True) if c.member.role != "staff" else None
         tc = [x for x in calls if x.started_at.astimezone(tz).date() == today]
         yc = [x for x in calls if x.started_at.astimezone(tz).date() == yesterday]
         hours = lambda xs: [
             sum(x.started_at.astimezone(tz).hour == h for x in xs) for h in range(24)
         ]
         missed = [x for x in tc if x.outcome == "missed"]
-        u = s.usage(c)
+        if c.member.role == "owner":
+            u = s.usage(c)
+        else:
+            # Do not calculate or reveal billed minutes for operational admin.
+            # Active lines are operational, not pricing or charged consumption.
+            lines = m.Subscription.objects.filter(company=c.company, period_end__gt=timezone.now()).order_by(
+                "-period_start"
+            ).values_list("lines_total", flat=True).first()
+            u = {"minutesUsed": 0, "minutesTotal": 0, "linesBusy": sum(x.ended_at is None for x in calls),
+                 "linesTotal": lines or 0}
         bystatus = {
             key: sum(x.status == key for x in leads)
             for key in ["new", "in_progress", "waiting", "won", "lost"]
@@ -580,6 +527,7 @@ def read(c, name, id=None, days=30):
                 byStatus=bystatus,
             ),
             recent=[],
+            **owner_overview(c),
         )
     raise NotFound("Неизвестный запрос.")
 
@@ -592,7 +540,10 @@ class ReadView(APIView):
             days = max(1, min(90, int(request.query_params.get("days", 30))))
         except ValueError:
             raise ValidationError("Некорректный период.")
-        return Response(read(c, name, request.query_params.get("id"), days))
+        response = Response(read(c, name, request.query_params.get("id"), days))
+        if name == "getOverview":
+            response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class CommandInput(serializers.Serializer):
@@ -687,9 +638,10 @@ def command(c, name, a):
         s.demand(c, "edit_ops")
         lead = s.obj(c, m.Lead, a[0])
         text = serializers.CharField(min_length=1, max_length=2000).run_validation(a[1])
-        m.LeadEvent.objects.create(
+        event = m.LeadEvent.objects.create(
             company=c.company, lead=lead, actor=c.user, action="comment", comment=text
         )
+        s.audit(c, "lead.comment", lead.pk, after={"eventId": str(event.pk)})
         return None
     if name in ["createContact", "updateContact"]:
         s.demand(c, "edit_ops")
@@ -724,28 +676,15 @@ def command(c, name, a):
         return serialize(s.save(c, m.Contact, a[1], s.obj(c, m.Contact, a[0])))
     if name == "mergeContacts":
         s.demand(c, "owner")
-        primary = s.obj(c, m.Contact, a[0], True)
-        for id in a[1]:
-            if id == str(primary.pk):
-                continue
-            other = s.obj(c, m.Contact, id, True)
-            for model in [m.Lead, m.Call, m.Conversation, m.Appointment]:
-                model.objects.filter(company=c.company, contact=other).update(
-                    contact=primary
-                )
-            primary.tags = list(set(primary.tags + other.tags))
-            primary.channels = list(set(primary.channels + other.channels))
-            primary.interactions_count += other.interactions_count
-            other.delete()
-        primary.save()
-        s.audit(c, "contact.merge", primary.pk)
-        return None
+        # The destructive legacy command has been retired. Merge requires an
+        # actor- and tenant-bound preview on the business CRM route.
+        raise ValidationError("Используйте предварительный просмотр объединения контактов.")
     if name in ["eraseContact", "eraseByPhone"]:
         s.demand(c, "owner")
         contact = (
-            s.obj(c, m.Contact, a[0])
+            s.obj(c, m.Contact, a[0], True)
             if name == "eraseContact"
-            else m.Contact.objects.filter(company=c.company, phone=phone(a[0])).first()
+            else m.Contact.objects.select_for_update().filter(company=c.company, phone=phone(a[0])).first()
         )
         if not contact:
             raise NotFound()
@@ -759,16 +698,14 @@ def command(c, name, a):
         m.Conversation.objects.filter(company=c.company, contact=contact).update(
             last_message="", dialog_state={}
         )
-        m.Waitlist.objects.filter(
-            company=c.company, contact_phone=contact.phone
-        ).update(contact_name="", contact_phone="", status="removed")
-        m.Ticket.objects.filter(company=c.company, contact_phone=contact.phone).update(
-            contact_name="", contact_phone=""
-        )
-        m.Outbox.objects.filter(
-            company=c.company, status__in=["pending", "retry", "unconfigured"]
-        ).update(payload={}, status="cancelled")
-        m.RealtimeEvent.objects.filter(company=c.company).delete()
+        remove_delivery_state(c.company, contact)
+        if contact.phone:
+            m.Waitlist.objects.filter(
+                company=c.company, contact_phone=contact.phone
+            ).update(contact_name="", contact_phone="", status="removed")
+            m.Ticket.objects.filter(company=c.company, contact_phone=contact.phone).update(
+                contact_name="", contact_phone=""
+            )
         for lead in m.Lead.objects.filter(company=c.company, contact=contact):
             lead.events.update(before=None, after=None, comment="")
         s.audit(c, "contact.erase", contact.pk)
@@ -776,53 +713,17 @@ def command(c, name, a):
         return None
     if name == "setField":
         s.demand(c, "kb")
-        field = next(
-            (f for b in s.BLOCKS for f in b["fields"] if f["key"] == a[0]), None
-        )
-        if not field:
-            raise ValidationError("Неизвестное поле анкеты.")
-        if len(json.dumps(a[1], ensure_ascii=False)) > 10000:
-            raise ValidationError("Слишком длинное значение.")
-        value = a[1]
-        if a[0] == "style.languages" and value not in [None, ""]:
-            if not isinstance(value, (str, list)) or (isinstance(value, list) and not all(isinstance(item, str) for item in value)):
-                raise ValidationError("Выберите языки из списка.")
-            value = s.normalize_languages(value)
-        if value not in [None, ""]:
-            if field["kind"] == "select" and value not in field.get("options", []):
-                raise ValidationError("Выберите значение из списка.")
-            if field["kind"] == "hours":
-                if not isinstance(value, dict):
-                    raise ValidationError("Укажите график по дням.")
-                for day, ranges in value.items():
-                    if day not in [
-                        "mon",
-                        "tue",
-                        "wed",
-                        "thu",
-                        "fri",
-                        "sat",
-                        "sun",
-                    ] or not isinstance(ranges, list):
-                        raise ValidationError("Неверный график.")
-                    for hours in ranges:
-                        if (
-                            len(hours) != 2
-                            or not all(
-                                re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", x)
-                                for x in hours
-                            )
-                            or hours[0] >= hours[1]
-                        ):
-                            raise ValidationError("Неверный интервал графика.")
-            elif field["kind"] in ["text", "textarea"] and not isinstance(value, str):
-                raise ValidationError("Введите текст.")
+        from . import business_knowledge as kb
+        value = kb.validate_field(a[0], a[1])
+        m.Company.objects.select_for_update().get(pk=c.company.pk)
         q = s.draft(c.company)
         if value in [None, ""]:
             q.fields.pop(a[0], None)
         else:
             q.fields[a[0]] = value
-        q.save()
+        if isinstance(q.fields.get(kb.NA_KEY),dict):
+            q.fields[kb.NA_KEY].pop(a[0],None)
+        q.save(update_fields=["fields"])
         if a[0] in [
             "branch.address",
             "branch.landmarks",
@@ -830,7 +731,7 @@ def command(c, name, a):
             "branch.phones",
         ]:
             branch = (
-                m.Branch.objects.filter(company=c.company)
+                m.Branch.objects.filter(company=c.company, archived_at__isnull=True)
                 .order_by("created_at")
                 .first()
             )
@@ -926,6 +827,9 @@ def command(c, name, a):
         from django.core.cache import cache
 
         c.company = m.Company.objects.select_for_update().get(pk=c.company.pk)
+        if mode != "off":
+            from .platform5.plans_guard import ensure_capability
+            ensure_capability(c.company.pk,"assistantModes",mode,lock=False)
         if mode in ["on", "leads_only"]:
             reasons, _, subscription = admission_reasons(c.company)
             reasons = [reason for reason in reasons if reason != "ai_off"]
@@ -949,12 +853,15 @@ def command(c, name, a):
         c.company.ai_mode = mode
         c.company.save(update_fields=["ai_mode"])
         company_id = c.company.pk
-        transaction.on_commit(lambda: cache.delete(f"voice-admission:{company_id}"), robust=True)
+        transaction.on_commit(lambda: cache.delete(tenant_cache_key(company_id, "voice-admission")), robust=True)
         s.audit(c, "ai.mode", c.company.pk, after={"mode": mode})
         return c.company.ai_mode
     if name == "updateAssistant":
         s.demand(c, "publish")
         data = a[0]
+        if data.get("mode") and data["mode"]!="off":
+            from .platform5.plans_guard import ensure_capability
+            ensure_capability(c.company.pk,"assistantModes",data["mode"])
         allowed = set(s.DEFAULT_ASSISTANT)
         if set(data) - allowed:
             raise ValidationError("Неизвестная настройка.")
@@ -976,15 +883,17 @@ def command(c, name, a):
         s.audit(c, "assistant.update", obj.pk)
         return None
     if name == "updateCompany":
+        from .organization import CompanyInput, prepare
+
         s.demand(c, "edit_ops")
         if c.member.role == "admin" and set(a[0]) - {"name", "timezone", "currency"}:
             raise PermissionDenied("Администратор может менять только общие сведения компании.")
-        serializer = serializer_for(
-            m.Company, ["ai_mode", "status", "next_lead_number"]
-        )(c.company, data=a[0], partial=True, context={"company": c.company})
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        s.audit(c, "company.update", c.company.pk)
+        data = prepare(CompanyInput, a[0], partial=True)
+        for key, val in data.items():
+            setattr(c.company, key, val)
+        if data:
+            c.company.save(update_fields=list(data))
+            s.audit(c, "company.update", c.company.pk, after={"fields": sorted(data)})
         return None
     if name == "updateNumber":
         demand_number_manager(c)
@@ -1003,6 +912,8 @@ def command(c, name, a):
         return public_number(c, updated)
     if name == "createNumber":
         demand_number_manager(c)
+        from .platform5.plans_guard import ensure_limit
+        ensure_limit(c.company.pk,"numbers")
         number = s.save(c, m.PhoneNumber, number_payload(a[0], True),
                         readonly=["lines", "kind", "trunk_id", "forwarding_destination", "forwarding_operator", "forwarding_template"])
         s.audit(c, "number.create", number.pk)
@@ -1016,56 +927,28 @@ def command(c, name, a):
         s.audit(c, "number.delete", a[0])
         return None
     if name in ["updateMember", "disableMember"]:
-        s.demand(c, "team")
+        from .organization import MemberInput, change_member, owner_context, prepare, revoke_member
+
+        c = owner_context(c, lock=True)
         member = s.obj(c, m.Membership, a[0], True)
         if member.role == "owner" or member.user_id == c.user.pk:
             raise ValidationError("Собственника нельзя изменить этим действием.")
         if name == "disableMember":
             replacement = a[1] if len(a) > 1 else None
-            if (
-                replacement
-                and not m.Membership.objects.filter(
-                    company=c.company, user_id=replacement, disabled_at=None
-                ).exists()
-            ):
-                raise NotFound()
-            m.Lead.objects.filter(company=c.company, assignee=member.user).update(
-                assignee_id=replacement
-            )
-            m.Conversation.objects.filter(
-                company=c.company, assignee=member.user
-            ).update(assignee_id=replacement, state="ai")
-            member.disabled_at = timezone.now()
-            member.save()
-            m.AccessSession.objects.filter(user=member.user, revoked_at=None).update(
-                revoked_at=timezone.now()
-            )
+            revoke_member(c, member, replacement=replacement)
+            s.audit(c, "team.update", member.pk, before={"role": member.role}, after={"active": False})
         else:
-            if a[1].get("role") == "owner":
-                raise ValidationError("Передача прав требует подтверждения email.")
-            s.save(c, m.Membership, a[1], member, readonly=["user"])
-        s.audit(c, "team.update", member.pk)
+            change_member(c, member, prepare(MemberInput, a[1], partial=True))
         return None
     if name == "inviteMember":
-        import secrets
+        from .organization import InviteInput, new_invitation, owner_context, prepare
 
-        s.demand(c, "team")
-        data = a[0]
-        email = serializers.EmailField().run_validation(data.get("contact")).lower()
-        role = serializers.ChoiceField(
-            choices=["admin", "staff", "accountant"]
-        ).run_validation(data.get("role"))
-        token = secrets.token_urlsafe(32)
-        inv = m.Invitation.objects.create(
-            company=c.company,
-            email=email,
-            role=role,
-            token_hash=digest(token),
-            expires_at=timezone.now() + timedelta(days=3),
-        )
-        url = f"/invite/{c.company.pk}.{token}"
-        s.audit(c, "team.invite", inv.pk)
-        return {"inviteUrl": url}
+        c = owner_context(c, lock=True)
+        data = prepare(InviteInput, {
+            "email": a[0].get("contact"), "role": a[0].get("role"),
+            **({"branchIds": a[0]["branchIds"]} if "branchIds" in a[0] else {}),
+        })
+        return new_invitation(c, data["email"], data["role"], data.get("branchIds", []))
 
     if name == "setOverage":
         s.demand(c, "owner")
@@ -1130,65 +1013,24 @@ def command(c, name, a):
     if name == "updateAppointment":
         return serialize(s.book(c, a[1], a[0]))
     if name == "setAppointmentStatus":
+        from .business_calendar import BookingState, checked, set_status
         s.demand(c, "edit_ops")
-        appt = s.obj(c, m.Appointment, a[0], True)
-        state = serializers.ChoiceField(
-            choices=["booked", "cancelled", "done", "no_show"]
-        ).run_validation(a[1])
-        if state == "booked" and appt.status != "held":
-            raise ValidationError("Подтвердить можно только ожидающую запись.")
-        if state in ["done", "no_show"] and appt.status != "booked":
-            raise ValidationError("Сначала подтвердите время записи.")
-        if appt.status in ["cancelled", "done", "no_show"]:
-            raise ValidationError("Эту запись нельзя изменить.")
-        appt.status = state
-        appt.save()
-        return serialize(appt)
-    if name == "addToWaitlist":
-        s.demand(c, "ops")
-        data = a[0]
-        m.Company.objects.select_for_update().get(pk=c.company.pk)
-        pos = (
-            m.Waitlist.objects.filter(company=c.company, scope=data["scope"]).aggregate(
-                n=Max("position")
-            )["n"]
-            or 0
-        ) + 1
-        w = s.save(c, m.Waitlist, {**data, "position": pos})
-        s.offer_next(c.company, w.scope)
-        return serialize(w)
-    if name == "offerToNext":
-        s.demand(c, "ops")
-        if not s.offer_next(c.company, a[0]):
-            raise ValidationError("Нет свободных талонов или ожидающих.")
-        return None
-    if name == "cancelTicket":
-        s.demand(c, "ops")
-        t = s.obj(c, m.Ticket, a[0], True)
-        if t.status not in ["taken", "offered"]:
-            raise ValidationError("Талон не занят.")
-        m.Waitlist.objects.filter(company=c.company, ticket=t, status="offered").update(
-            status="expired"
-        )
-        t.status = "open"
-        t.contact_name = ""
-        t.contact_phone = ""
-        t.save()
-        s.offer_next(c.company, t.specialty)
-        return serialize(t)
-    if name == "resolveOffer":
-        s.demand(c, "ops")
-        w = s.obj(c, m.Waitlist, a[0], True)
-        if w.status != "offered" or not w.expires_at or w.expires_at <= timezone.now():
-            raise ValidationError("Предложение истекло.")
-        w.status = "accepted" if a[1] else "removed"
-        w.save()
-        if w.ticket:
-            w.ticket.status = "taken" if a[1] else "open"
-            w.ticket.save()
-        if not a[1]:
-            s.offer_next(c.company, w.scope)
-        return None
+        if len(a) != 2:
+            raise ValidationError({"args": "Укажите идентификатор и решение по записи."})
+        appt = s.obj(c, m.Appointment, a[0])
+        # Keep the snapshot inside the decision: old servers reject an object
+        # as a status, whereas they silently ignore additional arguments.
+        if isinstance(a[1], dict):
+            data = checked(BookingState, a[1])
+            if "expected" not in data:
+                raise ValidationError({"expected": "Передайте просмотренный снимок записи."})
+            state, expected = data["status"], data["expected"]
+        else:
+            state = BookingState().fields["status"].run_validation(a[1])
+            expected = None
+        return serialize(set_status(c, appt.pk, state, expected=expected))
+    if name in {"addToWaitlist", "offerToNext", "cancelTicket", "resolveOffer"}:
+        raise NotFound("Талоны и лист ожидания доступны в модуле поликлиники.")
     if name in [
         "takeChat",
         "returnToAi",
@@ -1201,7 +1043,11 @@ def command(c, name, a):
     ]:
         return chat_command(c, name, a)
     if name == "simulateClientMessage":
+        from django.conf import settings
+        if not settings.DEBUG:
+            raise PermissionDenied("Симуляция доступна только для локальной разработки.")
         s.demand(c, "ops")
+        m.Company.objects.select_for_update().get(pk=c.company.pk)
         data = a[0]
         conv = (
             s.obj(c, m.Conversation, data["conversationId"], True)
@@ -1213,7 +1059,7 @@ def command(c, name, a):
         text = serializers.CharField(min_length=1, max_length=1000).run_validation(
             data["body"]
         )
-        receive(c, conv, text)
+        conv=receive(c,conv,text)
         return serialize(conv)
     if name == "requestExport":
         s.demand(c, "owner")
@@ -1225,97 +1071,61 @@ def command(c, name, a):
 
 
 def receive(c, conv, text):
-    m.Message.objects.create(
-        company=c.company,
-        conversation=conv,
-        direction="in",
-        author="client",
-        body=text,
-        status="delivered",
-    )
-    conv.last_message = text
-    conv.last_message_at = timezone.now()
-    conv.unread += 1
-    conv.window_expires_at = timezone.now() + timedelta(hours=24)
-    if conv.state == "closed":
-        conv.state = "ai"
-    conv.save()
-    # Without a configured model route to a human rather than fabricating a response.
-    if conv.state in ["ai", "draft"]:
-        conv.needs_human = True
-        conv.save(update_fields=["needs_human"])
-    return conv
+    from .communications.inbox import ingest, thread_for
+
+    binding=thread_for(conv)
+    result,_,_=ingest(c.company.pk,conv.channel,binding.thread_key,str(uuid.uuid4()),text,
+                      contact_id=conv.contact_id)
+    return result
 
 
 def chat_command(c, name, a):
+    from .communications import inbox
+    from .communications.models_inbox import InboxRead
+
     s.demand(c, "ops")
+    if name == "createLeadFromChat":
+        m.Company.objects.select_for_update().get(pk=c.company.pk)
     conv = s.obj(c, m.Conversation, a[0], True)
     if name == "markRead":
-        conv.unread = 0
-    elif name == "takeChat":
-        conv.state = "operator"
-        conv.assignee = c.user
-        conv.needs_human = False
-        conv.messages.filter(status="draft").delete()
-    elif name == "returnToAi":
-        conv.state = "ai"
-        conv.assignee = None
+        conv.unread=0
+        conv.save(update_fields=["unread"])
+        last=m.Message.objects.filter(company=c.company,conversation=conv).order_by("-created_at","-id").first()
+        if last:
+            InboxRead.objects.update_or_create(company=c.company,conversation=conv,user=c.user,defaults={"read_at":last.created_at})
+    elif name in ("takeChat","returnToAi","closeChat"):
+        inbox.change_conversation(c,conv,{"takeChat":"take","returnToAi":"release","closeChat":"close"}[name])
     elif name == "setDraftMode":
-        conv.state = "draft" if a[1] else "ai"
-    elif name == "closeChat":
-        conv.state = "closed"
-        conv.unread = 0
-        conv.needs_human = False
+        if conv.state in ("operator","closed"):
+            raise ValidationError("Сначала верните диалог в очередь.")
+        before=(conv.state,conv.assignee_id)
+        conv.state="draft" if a[1] else "ai"
+        conv.save(update_fields=["state"])
+        inbox.log_action(conv,"draft_mode",actor=c.user,previous=before)
     elif name == "createLeadFromChat":
-        return serialize(
-            s.new_lead(
-                c,
-                dict(
-                    title=a[1],
-                    type="booking",
-                    contactId=str(conv.contact_id) if conv.contact else None,
-                    channel=conv.channel,
-                ),
-                source="chat",
-                source_id=conv.pk,
-            )
-        )
-    elif name in ["sendMessage", "approveDraft"]:
-        if conv.channel in ["whatsapp", "instagram", "facebook"] and (
-            not conv.window_expires_at or conv.window_expires_at <= timezone.now()
+        title=serializers.CharField(max_length=200).run_validation(a[1])
+        row,_=inbox.lead_from_conversation(c,conv,title)
+        return serialize(row)
+    elif name in ("sendMessage","approveDraft"):
+        if conv.channel in ("whatsapp","instagram","facebook") and (
+            not conv.window_expires_at or conv.window_expires_at<=timezone.now()
         ):
-            raise ValidationError(
-                "24-часовое окно закрыто. Подключите одобренные шаблоны провайдера."
-            )
-        if name == "approveDraft":
-            msg = conv.messages.filter(pk=a[1], status="draft").first()
-            if not msg:
+            raise ValidationError("24-часовое окно закрыто. Подключите одобренные шаблоны провайдера.")
+        if name=="approveDraft":
+            draft=conv.messages.filter(company=c.company,pk=a[1],status="draft").first()
+            if not draft:
                 raise NotFound("Черновик не найден.")
-            text = a[2] if len(a) > 2 and a[2] else msg.body
-            msg.delete()
+            text=a[2] if len(a)>2 and a[2] else draft.body
         else:
-            text = a[1]["body"]
-        text = serializers.CharField(min_length=1, max_length=4000).run_validation(text)
-        if conv.channel != "widget":
-            raise ValidationError("Отправка недоступна: провайдер канала не настроен.")
-        msg = m.Message.objects.create(
-            company=c.company,
-            conversation=conv,
-            direction="out",
-            author="operator",
-            author_id=str(c.user.pk),
-            body=text,
-            status="sent",
-        )
-        conv.state = "operator"
-        conv.assignee = c.user
-        conv.needs_human = False
-        conv.unread = 0
-        conv.last_message = text
-        conv.last_message_at = timezone.now()
-        conv.save()
-        return serialize(msg)
-    conv.save()
+            draft=None
+            text=a[1]["body"]
+        # Old callers don't have client-generated keys except approved drafts,
+        # so use a stable key where available and retain backward compatibility.
+        token=str(draft.pk) if draft else str(uuid.uuid4())
+        msg,_=inbox.staff_reply(c,conv,token,text,require_transport=True)
+        if draft:
+            draft.delete()
+        return {**serialize(msg),"status":inbox.status_of(msg)}
     return serialize(conv)
 
 
@@ -1328,7 +1138,7 @@ RESOURCES = {
     "staff": (m.Staff, "kb", []),
     "faq": (m.Faq, "kb", []),
     "resources": (m.Resource, "owner", []),
-    "tickets": (m.Ticket, "ops", []),
+    "tickets": (m.Ticket, "edit_ops", ["contact_name", "contact_phone"]),
     "invoices": (m.Invoice, "billing", ["status"]),
     "calls": (
         m.Call,
@@ -1347,19 +1157,51 @@ RESOURCES = {
 }
 
 
+RESOURCE_SEARCH = {
+    m.Contact: ("name", "organization", "phone"),
+    m.Lead: ("title",),
+    m.Branch: ("name", "address"),
+    m.Service: ("name", "description"),
+    m.Staff: ("name",),
+    m.Faq: ("question", "short_answer", "long_answer"),
+    m.Resource: ("name",),
+}
+
+
 def make_viewset(model, access, readonly):
+    base_serializer = serializer_for(model, readonly)
+    if model is m.Ticket:
+        class LegacyTicketRead(base_serializer):
+            class Meta(base_serializer.Meta):
+                exclude = ["company", "contact_name", "contact_phone"]
+        base_serializer = LegacyTicketRead
+
     class ResourceViewSet(viewsets.ModelViewSet):
-        serializer_class = serializer_for(model, readonly)
+        serializer_class = base_serializer
         queryset = model.objects.none()
         lookup_value_converter = "uuid"
-        http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+        # Branch writes go through the org API (validated archive, not hard delete).
+        http_method_names = (["get", "head", "options"] if model in (m.Branch, m.Ticket)
+                             else ["get", "post", "patch", "delete", "head", "options"])
 
         def get_queryset(self):
             if getattr(self, "swagger_fake_view", False):
                 return model.objects.none()
             c = context(self.request)
             s.demand(c, access)
-            return s.rows(c, model).order_by("-created_at")
+            rows = s.rows(c, model)
+            if model is m.Branch:
+                rows = rows.filter(archived_at__isnull=True)
+            return rows.order_by("-created_at", "-pk")
+
+        @extend_schema(parameters=[SEARCH_PARAMETER] if model in RESOURCE_SEARCH else [])
+        def list(self, request, *args, **kwargs):
+            # Set scope before the collection applies its table-local search.
+            result = search_rows(request, self.get_queryset(), RESOURCE_SEARCH.get(model, ()))
+            page = self.paginate_queryset(result)
+            if page is not None:
+                return self.get_paginated_response(self.get_serializer(page, many=True).data)
+            return Response(self.get_serializer(result, many=True).data)
 
         def get_serializer_context(self):
             return {**super().get_serializer_context(), "company": self.request.company}
@@ -1379,9 +1221,14 @@ def make_viewset(model, access, readonly):
             return super().create(request, *args, **kwargs)
 
         def perform_create(self, serializer):
+            if model is m.Resource and str(serializer.validated_data.get("kind", "")).startswith("clinic_"):
+                raise PermissionDenied("Создавайте клинические ресурсы в каталоге поликлиники.")
             kwargs = {"company": self.request.company}
             if model is m.Contact:
                 kwargs["created_by"] = self.request.user
+            if model is m.Service:
+                # Share the catalogue lock with upsertServices and imports.
+                m.Company.objects.select_for_update().get(pk=self.request.company.pk)
             instance = serializer.save(**kwargs)
             s.audit(self.request, "create", instance.pk)
 
@@ -1389,6 +1236,8 @@ def make_viewset(model, access, readonly):
         def partial_update(self, request, *args, **kwargs):
             c = context(request)
             s.demand(c, "edit_ops" if model is m.Contact else access)
+            if model is m.Service:
+                m.Company.objects.select_for_update().get(pk=c.company.pk)
             if model is m.Invoice:
                 raise PermissionDenied("Счета изменяет только платформа.")
             if model is m.Lead:
@@ -1404,13 +1253,27 @@ def make_viewset(model, access, readonly):
             return super().partial_update(request, *args, **kwargs)
 
         def perform_update(self, serializer):
+            if model is m.Resource and (serializer.instance.kind.startswith("clinic_")
+                                        or str(serializer.validated_data.get("kind", "")).startswith("clinic_")):
+                raise PermissionDenied("Изменяйте клинический ресурс через каталог поликлиники.")
             instance = serializer.save()
             s.audit(self.request, "update", instance.pk)
 
         def perform_destroy(self, instance):
             s.demand(self.request, "owner")
-            if model in [m.Call, m.Invoice]:
+            if model is m.Contact:
+                # All public owner erasures share the transactional cleanup policy.
+                with transaction.atomic():
+                    command(self.request, "eraseContact", [str(instance.pk)])
+                return
+            if model in [m.Call, m.Invoice] or (model is m.Resource and instance.kind.startswith("clinic_")):
                 raise PermissionDenied("Удаление запрещено.")
+            if model is m.Lead:
+                with transaction.atomic():
+                    row = s.obj(self.request, m.Lead, instance.pk, True)
+                    s.audit(self.request, "lead.delete", row.pk, before=s.lead_snapshot(row))
+                    row.delete()
+                return
             s.audit(self.request, "delete", instance.pk)
             instance.delete()
 
@@ -1442,6 +1305,8 @@ class ReadinessView(APIView):
             with connection.cursor() as cursor:
                 cursor.execute("SELECT 1")
             checks["database"] = "ok"
+            if settings.REQUIRE_RESTRICTED_RUNTIME_DB:
+                checks["tenantDatabase"] = "unsafe" if runtime_database_issues(connection) else "ok"
         except Exception:
             checks["database"] = "unavailable"
         try:
@@ -1450,11 +1315,16 @@ class ReadinessView(APIView):
             checks["cache"] = "ok" if cache.get(key) == "ok" else "unavailable"
         except Exception:
             checks["cache"] = "unavailable"
+        from .release_identity import release_identity
+        commit, release_check = release_identity()
+        if release_check is not None:
+            checks["releaseIdentity"] = release_check
         ready = all(value == "ok" for value in checks.values())
         return Response(
             {
                 "status": "ready" if ready else "degraded",
                 "checks": checks,
+                "backendCommit": commit,
                 "audioStorageEnabled": settings.AUDIO_STORAGE_ENABLED,
                 "providersConfigured": False,
             },
@@ -1524,7 +1394,9 @@ class ProviderEventView(APIView):
         except ValueError:
             raise NotFound()
         set_tenant(data["companyId"])
-        company = m.Company.objects.filter(pk=data.get("companyId")).first()
+        company = (m.Company.objects.select_for_update()
+                   .filter(pk=data.get("companyId"), archived_at__isnull=True)
+                   .exclude(status__in=("closed", "suspended")).first())
         if not company:
             raise NotFound()
         set_tenant(company.pk)
@@ -1540,38 +1412,21 @@ class ProviderEventView(APIView):
             return Response({"duplicate": True})
         kind = data.get("kind")
         if kind == "chat.inbound":
-            channel = serializers.ChoiceField(
-                choices=["widget", "telegram"]
-            ).run_validation(data.get("channel"))
-            external = serializers.CharField(
-                min_length=1, max_length=200
-            ).run_validation(data.get("externalId"))
-            m.Company.objects.select_for_update().get(pk=company.pk)
-            conv = (
-                m.Conversation.objects.filter(
-                    company=company, channel=channel, external_id=external
-                )
-                .exclude(state="closed")
-                .order_by("-created_at")
-                .first()
-            )
-            if not conv:
-                conv = m.Conversation.objects.create(
-                    company=company, channel=channel, external_id=external
-                )
-            text = serializers.CharField(min_length=1, max_length=4000).run_validation(
-                data.get("body")
-            )
-            # Contacts merge across channels only using a verified E.164 from the gateway.
+            from .communications.inbox import ingest
+            channel=serializers.ChoiceField(choices=("widget","telegram")).run_validation(data.get("channel"))
+            external=serializers.CharField(min_length=1,max_length=200).run_validation(data.get("externalId"))
+            text=serializers.CharField(min_length=1,max_length=4000).run_validation(data.get("body"))
+            contact=None
             if data.get("verifiedPhone"):
-                contact, _ = m.Contact.objects.get_or_create(
-                    company=company,
-                    phone=phone(data["verifiedPhone"]),
-                    defaults={"channels": [channel]},
-                )
-                conv.contact = contact
-            receive(SimpleNamespace(company=company), conv, text)
-            return Response({"conversationId": str(conv.pk)}, status=201)
+                contact,_=m.Contact.objects.get_or_create(company=company,phone=phone(data["verifiedPhone"]),
+                    defaults={"channels":[channel]})
+                from .business_crm import canonical_contact
+                contact=canonical_contact(company,contact)
+                if channel not in contact.channels:
+                    contact.channels=[*contact.channels,channel]
+                    contact.save(update_fields=["channels"])
+            conv,_,created=ingest(company.pk,channel,external,event_id,text,contact_id=contact.pk if contact else None)
+            return Response({"conversationId":str(conv.pk)},status=201 if created else 200)
         if kind == "call.ended":
             external = serializers.CharField(
                 min_length=1, max_length=200
@@ -1600,65 +1455,32 @@ class ProviderEventView(APIView):
         raise ValidationError("Неизвестный тип события.")
 
 
-class InviteInput(serializers.Serializer):
-    token = serializers.CharField(max_length=200)
-    password = serializers.CharField(max_length=200, write_only=True)
-    name = serializers.CharField(max_length=100)
-
-
-@extend_schema(request=InviteInput, responses=OpenApiTypes.OBJECT)
+@extend_schema(request=None, responses={410: OpenApiTypes.OBJECT})
 class AcceptInvitationView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    @transaction.atomic
     def post(self, request):
-        v = InviteInput(data=request.data)
-        v.is_valid(raise_exception=True)
-        data = v.validated_data
-        try:
-            company_id, token = data["token"].split(".", 1)
-            uuid.UUID(company_id)
-        except ValueError:
-            raise NotFound()
-        set_tenant(company_id)
-        inv = (
-            m.Invitation.objects.select_for_update()
-            .filter(
-                company_id=company_id,
-                token_hash=digest(token),
-                accepted_at=None,
-                expires_at__gt=timezone.now(),
-            )
-            .first()
+        # Preserve route discovery, not an unauthenticated account-creation path.
+        return Response(
+            {"detail": "Войдите с подтверждённым email и откройте ссылку приглашения заново."},
+            status=410,
         )
-        if not inv:
-            raise NotFound("Приглашение истекло или уже использовано.")
-        U = get_user_model()
-        if U.objects.filter(username=inv.email).exists():
-            raise ValidationError(
-                "У вас уже есть аккаунт. Войдите и попросите собственника добавить членство через администратора."
-            )
-        from django.contrib.auth.password_validation import validate_password
-        from django.core.exceptions import ValidationError as DjangoValidationError
 
-        user = U(username=inv.email, email=inv.email, first_name=data["name"])
-        try:
-            validate_password(data["password"], user)
-        except DjangoValidationError as exc:
-            raise ValidationError({"detail": " ".join(exc.messages)})
-        user.set_password(data["password"])
-        user.save()
-        m.Membership.objects.create(company_id=company_id, user=user, role=inv.role)
-        inv.accepted_at = timezone.now()
-        inv.save()
-        m.Audit.objects.create(
-            company_id=company_id,
-            actor_name=inv.email,
-            action="team.accept_invite",
-            entity=str(inv.pk),
-        )
-        return Response({"next": "/login"}, status=201)
+
+def staff_realtime_objects(c, events):
+    """Resolve access using the same *current* CRM/calendar scopes as normal reads."""
+    models_by_key = {"lead": m.Lead, "call": m.Call, "conversation": m.Conversation,
+                     "appointment": m.Appointment}
+    ids = {key: set() for key in models_by_key}
+    for event in events:
+        for key in models_by_key:
+            obj = event.payload.get(key)
+            if isinstance(obj, dict) and obj.get("id"):
+                ids[key].add(obj["id"])
+    return {key: {str(pk) for pk in s.rows(c, model).filter(pk__in=ids[key])
+                  .values_list("pk", flat=True)} if ids[key] else set()
+            for key, model in models_by_key.items()}
 
 
 @extend_schema(responses=OpenApiTypes.OBJECT)
@@ -1670,29 +1492,31 @@ class EventsView(APIView):
             return Response(
                 {"cursor": qs.aggregate(n=Max("id"))["n"] or 0, "events": []}
             )
-        try:
-            after = int(request.query_params["after"])
-        except ValueError:
-            raise ValidationError("Неверный курсор.")
+        cursor = request.query_params["after"]
+        if not cursor.isascii() or not cursor.isdecimal() or len(cursor) > 19:
+            raise ValidationError({"after": "Неверный курсор."})
+        after = int(cursor)
+        if after > 2**63 - 1:
+            raise ValidationError({"after": "Неверный курсор."})
         events = list(qs.filter(id__gt=after).order_by("id")[:100])
         visible = []
+        allowed = staff_realtime_objects(c, events) if c.member.role == "staff" else {}
         for event in events:
             payload = event.payload
             kind = payload.get("type", "")
             if c.member.role == "accountant" and kind != "notification":
                 continue
             if c.member.role == "staff":
-                entity = (
-                    payload.get("lead")
-                    or payload.get("conversation")
-                    or payload.get("call")
-                )
-                if entity and entity.get("assigneeId") != str(c.user.pk):
-                    continue
-                # Notifications are rechecked against their actual recipient.
-                if kind == "message.created" and payload.get("conversation", {}).get(
-                    "assigneeId"
-                ) != str(c.user.pk):
+                key = {"lead.created": "lead", "lead.updated": "lead", "call.created": "call",
+                       "conversation.updated": "conversation", "message.created": "conversation",
+                       "appointment.changed": "appointment"}.get(kind)
+                if key:
+                    entity = payload.get(key) or {}
+                    if entity.get("id") not in allowed[key]:
+                        continue
+                    if key != "appointment" and entity.get("assigneeId") != str(c.user.pk):
+                        continue
+                elif kind not in {"waitlist.changed", "company.ai_mode", "notification"}:
                     continue
             if kind == "notification":
                 if (
@@ -1703,6 +1527,10 @@ class EventsView(APIView):
                     .exists()
                 ):
                     continue
+            if kind == "call.created" and isinstance(payload.get("call"), dict):
+                # Events persisted before the serializer change may carry old fields.
+                private = CALL_INTERNAL | {camel(field) for field in CALL_INTERNAL}
+                payload = {**payload, "call": {k: v for k, v in payload["call"].items() if k not in private}}
             visible.append(payload)
         return Response(
             {"cursor": events[-1].id if events else after, "events": visible}

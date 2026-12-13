@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
@@ -66,6 +67,8 @@ class BusinessAPITests(TestCase):
             for b in BLOCKS
             for f in b["fields"]
         }
+        fields.pop("promo.text",None)
+        fields.pop("promo.dates",None)
         fields.update(
             {
                 "company.name": "Тест",
@@ -536,8 +539,8 @@ class BusinessAPITests(TestCase):
         self.assertEqual(edited.data["status"], "held")
         self.assertEqual(edited.data["contactName"], "Айжан Т.")
         self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 200)
-        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Перенос"}).data["status"], "held")
-        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 200)
+        self.assertEqual(self.cmd("updateAppointment", appt_id, {"note": "Перенос"}).data["status"], "booked")
+        self.assertEqual(self.cmd("setAppointmentStatus", appt_id, "booked").status_code, 400)
 
         foreign_owner = get_user_model().objects.create_user(username="foreign482@example.com", email="foreign482@example.com", password="Strong-pass-9238")
         m.Membership.objects.create(company=self.b, user=foreign_owner, role="owner")
@@ -549,49 +552,11 @@ class BusinessAPITests(TestCase):
         self.assertEqual(self.read("getCalendar").data["appointments"][0]["status"], "booked")
         self.assertEqual(m.Appointment.objects.get(pk=appt_id).note, "Перенос")
 
-    def test_waitlist_fifo_offer_expiry_and_accept(self):
-        now = timezone.now()
-        ticket = m.Ticket.objects.create(
-            company=self.a,
-            doctor="Врач",
-            specialty="Терапевт",
-            starts_at=now + timedelta(days=1),
-            opens_at=now - timedelta(hours=1),
-        )
-        r = self.cmd(
-            "addToWaitlist",
-            {
-                "scope": "Терапевт",
-                "contactName": "Первый",
-                "contactPhone": "+996555000010",
-            },
-        )
-        self.assertEqual(r.status_code, 200, r.data)
-        w = m.Waitlist.objects.get(company=self.a)
-        self.assertEqual(w.status, "offered")
-        self.cmd(
-            "addToWaitlist",
-            {
-                "scope": "Терапевт",
-                "contactName": "Второй",
-                "contactPhone": "+996555000011",
-            },
-        )
-        self.assertEqual(self.cmd("resolveOffer", str(w.pk), False).status_code, 200)
-        nextw = m.Waitlist.objects.get(contact_name="Второй")
-        self.assertEqual(nextw.status, "offered")
-        self.assertEqual(self.cmd("resolveOffer", str(nextw.pk), True).status_code, 200)
-        ticket.refresh_from_db()
-        self.assertEqual(ticket.status, "taken")
-
-    def test_waitlist_duplicates_rejected(self):
-        data = {
-            "scope": "Врач",
-            "contactName": "Клиент",
-            "contactPhone": "+996555000010",
-        }
-        self.assertEqual(self.cmd("addToWaitlist", data).status_code, 200)
-        self.assertEqual(self.cmd("addToWaitlist", data).status_code, 409)
+    def test_legacy_waitlist_commands_cannot_write_unmanaged_records(self):
+        data = {"scope": "Историческая очередь", "contactName": "Синтетика", "contactPhone": "+996555000010"}
+        self.assertEqual(self.cmd("addToWaitlist", data).status_code, 404)
+        self.assertEqual(self.cmd("offerToNext", data["scope"]).status_code, 404)
+        self.assertFalse(m.Waitlist.objects.filter(company=self.a).exists())
 
     def test_takeover_cancels_drafts_and_blocks_ai_turn(self):
         self.complete_kb()
@@ -640,7 +605,7 @@ class BusinessAPITests(TestCase):
         conv = m.Conversation.objects.create(company=self.a)
         r = self.cmd("sendMessage", str(conv.pk), {"body": "Здравствуйте"})
         self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(r.data["status"], "sent")
+        self.assertEqual(r.data["status"], "saved_local")
         conv.refresh_from_db()
         self.assertEqual(conv.state, "operator")
 
@@ -662,33 +627,76 @@ class BusinessAPITests(TestCase):
 
     def test_owner_mfa_enrolment_and_replay_rejection(self):
         self.client.credentials()
-        r = self.client.post(
-            "/api/v1/auth/login/",
-            {"email": self.owner.email, "password": "Strong-pass-9238"},
-            format="json",
-        )
-        self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.data["mfaRequired"])
-        self.assertNotIn("token", r.data)
-        otp = pyotp.TOTP(r.data["setupSecret"]).now()
-        payload = {
-            "email": self.owner.email,
-            "password": "Strong-pass-9238",
-            "otp": otp,
-        }
-        r = self.client.post("/api/v1/auth/login/", payload, format="json")
-        self.assertIn("token", r.data)
-        r = self.client.post("/api/v1/auth/login/", payload, format="json")
-        self.assertEqual(r.status_code, 400)
+        now = timezone.now()
+        stable_at = now.replace(second=5 if now.second < 30 else 35, microsecond=0)
+        # The real verifier rejects codes from a different 30-second window.
+        # Keep only the test clock fixed; the actual verification and replay
+        # protections run unchanged over an RFC 6238 code for this window.
+        with patch("django.utils.timezone.now", return_value=stable_at):
+            r = self.client.post(
+                "/api/v1/auth/login/",
+                {"email": self.owner.email, "password": "Strong-pass-9238"},
+                format="json",
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.data["mfaRequired"])
+            self.assertNotIn("token", r.data)
+            payload = {
+                "challengeId": r.data["challengeId"],
+                "otp": pyotp.TOTP(r.data["setupSecret"]).at(stable_at),
+            }
+            r = self.client.post("/api/v1/auth/mfa/verify/", payload, format="json")
+            self.assertEqual(r.status_code, 200, r.data)
+            self.assertIn("token", r.data)
+            r = self.client.post("/api/v1/auth/mfa/verify/", payload, format="json")
+            self.assertEqual(r.status_code, 400)
 
-    def test_disabling_members_revokes_sessions(self):
+    def test_disabling_members_revokes_tenant_access(self):
         member = m.Membership.objects.get(user=self.staff, company=self.a)
         token = issue_session(self.staff, True)
         self.assertEqual(
             self.cmd("disableMember", str(member.pk), None).status_code, 200
         )
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + token)
-        self.assertEqual(self.read("getCompany").status_code, 401)
+        self.assertEqual(self.read("getCompany").status_code, 404)
+
+    def test_erasure_keeps_unrelated_delivery_and_realtime_in_same_company(self):
+        target = m.Contact.objects.create(company=self.a, phone="+996555000145")
+        neighbor = m.Contact.objects.create(company=self.a, phone="+996555000146")
+        first = m.Conversation.objects.create(company=self.a, contact=target, last_message="remove me")
+        second = m.Conversation.objects.create(company=self.a, contact=neighbor, last_message="keep me")
+        events = {str(event.payload["conversation"]["id"]): event.pk for event in
+                  m.RealtimeEvent.objects.filter(company=self.a, payload__type="conversation.updated")}
+        own = m.Outbox.objects.create(company=self.a, kind="waitlist_offer",
+                                      payload={"phone": target.phone}, idempotency_key="erase-related")
+        keep = m.Outbox.objects.create(company=self.a, kind="waitlist_offer", status="retry",
+                                       payload={"phone": neighbor.phone}, idempotency_key="erase-unrelated")
+        done = m.Outbox.objects.create(company=self.a, kind="waitlist_offer", status="sent",
+                                       payload={"phone": target.phone}, idempotency_key="erase-done")
+        self.assertEqual(self.cmd("eraseContact", str(target.pk)).status_code, 200)
+        own.refresh_from_db(); keep.refresh_from_db(); done.refresh_from_db()
+        self.assertEqual((keep.status, keep.payload), ("retry", {"phone": neighbor.phone}))
+        self.assertEqual((own.status, own.payload), ("cancelled", {}))
+        self.assertEqual((done.status, done.payload), ("sent", {}))
+        self.assertTrue(m.RealtimeEvent.objects.filter(pk=events[str(second.pk)]).exists())
+        self.assertFalse(m.RealtimeEvent.objects.filter(pk=events[str(first.pk)]).exists())
+
+    def test_erasing_contact_without_phone_does_not_match_blank_waitlist_entries(self):
+        contact = m.Contact.objects.create(company=self.a, phone="")
+        wait = m.Waitlist.objects.create(company=self.a, scope="other", position=1,
+                                         contact_phone="", contact_name="Other patient")
+        self.assertEqual(self.cmd("eraseContact", str(contact.pk)).status_code, 200)
+        wait.refresh_from_db()
+        self.assertEqual((wait.status, wait.contact_name), ("waiting", "Other patient"))
+
+    def test_owner_rest_contact_erasure_uses_the_same_audited_cleanup(self):
+        contact = m.Contact.objects.create(company=self.a, name="Synthetic erasure")
+        call = m.Call.objects.create(company=self.a, contact=contact, summary="synthetic note")
+        response = self.client.delete(f"/api/v1/contacts/{contact.pk}/")
+        self.assertEqual(response.status_code, 204)
+        call.refresh_from_db()
+        self.assertEqual(call.summary, "")
+        self.assertTrue(m.Audit.objects.filter(company=self.a, action="contact.erase").exists())
 
     def test_erase_contact_removes_transcript_and_messages(self):
         contact = m.Contact.objects.create(
@@ -823,31 +831,15 @@ class ProviderAndInviteTests(TestCase):
     cmd = BusinessAPITests.cmd
     read = BusinessAPITests.read
 
-    def test_invitation_is_one_time_and_does_not_send_fake_email(self):
-        r = self.cmd(
-            "inviteMember", {"contact": "new.staff@example.com", "role": "staff"}
-        )
+    def test_legacy_invitation_links_are_manual_and_require_authenticated_acceptance(self):
+        r = self.cmd("inviteMember", {"contact": "new.staff@example.com", "role": "staff"})
         self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["delivery"], "manual")
         token = r.data["inviteUrl"].split("/invite/")[1]
         anonymous = APIClient()
-        payload = {
-            "token": token,
-            "password": "Unique-pass-9128",
-            "name": "Новый сотрудник",
-        }
-        r = anonymous.post("/api/v1/auth/accept-invite/", payload, format="json")
-        self.assertEqual(r.status_code, 201, r.data)
-        self.assertEqual(
-            anonymous.post(
-                "/api/v1/auth/accept-invite/", payload, format="json"
-            ).status_code,
-            404,
-        )
-        self.assertTrue(
-            m.Membership.objects.filter(
-                company=self.a, user__email="new.staff@example.com", role="staff"
-            ).exists()
-        )
+        self.assertEqual(anonymous.post("/api/v1/auth/accept-invite/", {"token": token}, format="json").status_code, 410)
+        self.assertEqual(anonymous.post("/api/v1/org/invitations/accept/", {"token": token}, format="json").status_code, 401)
+
 
     def test_provider_event_signature_idempotency_and_fifteen_second_rounding(self):
         import json, hmac, hashlib, time
@@ -895,6 +887,23 @@ class ProviderAndInviteTests(TestCase):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertNotIn("Секрет собственника", str(r.data))
 
+    def test_staff_event_feed_agrees_with_calendar_scope(self):
+        lead = m.Lead.objects.create(company=self.a, number=1, title="Assigned", assignee=self.staff)
+        at = timezone.now() + timedelta(days=2)
+        visible = m.Appointment.objects.create(company=self.a, resource=self.resource, lead=lead,
+                                              starts_at=at, ends_at=at + timedelta(minutes=30))
+        m.Appointment.objects.create(company=self.a, resource=self.resource,
+                                     starts_at=at + timedelta(hours=1), ends_at=at + timedelta(hours=2))
+        self.login(self.staff)
+        events = self.client.get("/api/v1/events/", {"after": 0}).data["events"]
+        self.assertEqual([e["appointment"]["id"] for e in events if e["type"] == "appointment.changed"],
+                         [str(visible.pk)])
+        # Authorization is re-evaluated even for older snapshots.
+        lead.assignee = self.owner
+        lead.save(update_fields=["assignee"])
+        events = self.client.get("/api/v1/events/", {"after": 0}).data["events"]
+        self.assertFalse(any(e["type"] in {"lead.created", "appointment.changed"} for e in events))
+
     def test_unconfigured_outbox_never_claims_delivery(self):
         from .tasks import deliver_outbox
 
@@ -915,6 +924,16 @@ class StabilizationRegressionTests(TestCase):
     cmd = BusinessAPITests.cmd
     read = BusinessAPITests.read
     complete_kb = BusinessAPITests.complete_kb
+
+    def test_call_public_schema_contains_only_manual_write_fields(self):
+        from .serializers import CALL_MANUAL, CALL_INTERNAL, serializer_for
+        fields = serializer_for(m.Call)().fields
+        self.assertTrue(CALL_INTERNAL.isdisjoint(fields))
+        self.assertEqual({name for name, field in fields.items() if not field.read_only}, CALL_MANUAL)
+        call = m.Call.objects.create(company=self.a, caller="+996555000184")
+        view = self.client.get(f"/api/v1/calls/{call.pk}/")
+        self.assertEqual(view.status_code, 200)
+        self.assertNotIn("sessionTokenHash", view.data)
 
     def test_accountant_cannot_rewrite_platform_invoice(self):
         now = timezone.now()
@@ -947,7 +966,7 @@ class StabilizationRegressionTests(TestCase):
         call.refresh_from_db()
         self.assertEqual(call.assignee_id, self.staff.pk)
 
-    def test_rollback_restores_deleted_rows_ids_links_and_removes_new_rows(self):
+    def test_rollback_restores_snapshot_without_undoing_operational_changes(self):
         q = self.complete_kb()
         branch = m.Branch.objects.create(company=self.a, name="Original branch")
         service = m.Service.objects.get(company=self.a)
@@ -965,11 +984,15 @@ class StabilizationRegressionTests(TestCase):
         extra = m.Service.objects.create(company=self.a, name="Unpublished", price_type="exact", price_min=500)
         r = self.cmd("rollbackQuestionnaire", 1)
         self.assertEqual(r.status_code, 200, r.data)
-        restored = m.Service.objects.get(pk=service_id)
-        self.assertEqual(restored.staff_ids, [str(staff_id)])
-        self.assertEqual(restored.branch_ids, [str(branch_id)])
-        self.assertEqual(m.Staff.objects.get(pk=staff_id).service_ids, [str(service_id)])
-        self.assertFalse(m.Service.objects.filter(pk=extra.pk).exists())
+        self.assertFalse(m.Service.objects.filter(pk=service_id).exists())
+        self.assertFalse(m.Staff.objects.filter(pk=staff_id).exists())
+        self.assertFalse(m.Branch.objects.filter(pk=branch_id).exists())
+        self.assertTrue(m.Service.objects.filter(pk=extra.pk).exists())
+        live=m.Questionnaire.objects.get(company=self.a,status="published").snapshot
+        self.assertEqual(live["services"][0]["staffIds"], [str(staff_id)])
+        self.assertEqual(live["services"][0]["branchIds"], [str(branch_id)])
+        self.assertEqual(live["staff"][0]["serviceIds"], [str(service_id)])
+        self.assertNotIn(str(extra.pk), {row["id"] for row in live["services"]})
         q.refresh_from_db()
         self.assertEqual(q.snapshot, snapshot)
 
@@ -1025,6 +1048,14 @@ class StabilizationRegressionTests(TestCase):
         self.assertEqual(self.cmd("setAppointmentStatus", str(appointment.pk), "cancelled").status_code, 200)
         self.assertEqual(self.cmd("createAppointment", {**data, "startsAt": moved.isoformat()}).status_code, 200)
 
+    @override_settings(DEBUG=False)
+    def test_production_disables_simulation_without_creating_records(self):
+        before = m.Conversation.objects.count()
+        result = self.cmd("simulateClientMessage", {"channel": "widget", "body": "synthetic"})
+        self.assertEqual(result.status_code, 403)
+        self.assertEqual(m.Conversation.objects.count(), before)
+
+    @override_settings(DEBUG=True)
     def test_inbound_chat_takeover_creates_real_lead(self):
         r = self.cmd("simulateClientMessage", {"channel": "widget", "body": "Хочу записаться"})
         self.assertEqual(r.status_code, 200, r.data)
@@ -1069,12 +1100,17 @@ class StabilizationRegressionTests(TestCase):
         client.force_login(admin)
         self.assertEqual(client.get("/admin/").status_code, 302)
         client.logout()
-        payload = {"username": admin.username, "password": "Strong-pass-9238", "otp": pyotp.TOTP(secret).now()}
-        response = client.post("/admin/login/?next=/admin/", payload)
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(client.get("/admin/").status_code, 200)
-        client.logout()
-        self.assertEqual(client.post("/admin/login/?next=/admin/", payload).status_code, 200)
+        # Use a single synthetic verification instant. Password hashing on a loaded runner
+        # must not accidentally move an ordinary valid credential into another TOTP interval.
+        from unittest.mock import patch
+        instant = timezone.now().replace(second=10, microsecond=0)
+        payload = {"username": admin.username, "password": "Strong-pass-9238", "otp": pyotp.TOTP(secret).at(instant)}
+        with patch("core.identity.timezone.now", return_value=instant):
+            response = client.post("/admin/login/?next=/admin/", payload)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(client.get("/admin/").status_code, 200)
+            client.logout()
+            self.assertEqual(client.post("/admin/login/?next=/admin/", payload).status_code, 200)
         self.assertFalse(client.session.get("admin_mfa", False))
         client.force_login(self.staff)
         self.assertEqual(client.get("/admin/").status_code, 302)

@@ -5,6 +5,7 @@ import secrets
 from datetime import timedelta
 from types import SimpleNamespace
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
@@ -104,7 +105,9 @@ class Command(BaseCommand):
         self.stdout.write("AI and real phone lines remain off.")
 
     def enable_password_login(self, member):
-        member.permissions = {**member.permissions, "demo_password_login": True}
+        if not getattr(settings, "ALLOW_DEMO_PASSWORD_LOGIN", False):
+            raise CommandError("Password-only demo is disabled for this installation.")
+        member.permissions = {**member.permissions, "demo_password_login": True, "provisioned_demo": True}
         member.save(update_fields=["permissions"])
         m.Audit.objects.create(company_id=member.company_id, actor_name=member.user.email,
                                action="demo.password_login", entity=str(member.pk))

@@ -1,0 +1,160 @@
+# Private synthetic Stage 7 candidate; not a production or provider deployment.
+name: allmanager-stage7
+x-app: &app
+  build:
+    context: ../..
+  networks: [private]
+  restart: "no"
+x-env: &env
+  DJANGO_DEBUG: "0"
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set a fresh private staging Django key}
+  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api
+  PUBLIC_APP_ORIGIN: ${STAGE7_FRONTEND_ORIGIN:?Set the exact synthetic frontend origin}
+  CACHE_URL: redis://redis:6379/1
+  REDIS_URL: redis://redis:6379/0
+  CACHE_KEY_PREFIX: stage7-staging
+  EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
+  ALLOW_OUTBOUND_EMAIL: "0"
+  IDENTITY_EMAIL_ENABLED: "0"
+  COMMUNICATIONS_OUTBOUND_ENABLED: "0"
+  AUDIO_STORAGE_ENABLED: "0"
+  AI_OFFLINE_TEST_MODE: "0"
+  ANTHROPIC_API_KEY: ""
+  VOICE_SERVICE_KEYS_JSON: "{}"
+  GOOGLE_CLIENT_ID: ""
+  GOOGLE_CLIENT_SECRET: ""
+  IDENTITY_SMS_SENDER: ""
+  GATEWAY6_SYNTHETIC_ENABLED: ${GATEWAY6_SYNTHETIC_ENABLED:-0}
+  DEMONSTRATION_ENABLED: ${DEMONSTRATION_ENABLED:-0}
+  DEMONSTRATION_SYNTHETIC_ONLY: "1"
+  MARKETING_REQUESTS_ENABLED: "0"
+  REQUIRE_RESTRICTED_RUNTIME_DB: "1"
+  REQUIRE_RELEASE_IDENTITY: "1"
+  RELEASE_COMMIT_SHA: ${STAGE7_BACKEND_COMMIT:?Set the exact verified backend Git SHA}
+services:
+  db:
+    image: postgres:16.16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: allmanager_stage7
+      POSTGRES_USER: allmanager_bootstrap
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a staging-only bootstrap password}
+      DATABASE_MIGRATOR_PASSWORD: ${DATABASE_MIGRATOR_PASSWORD:?Set a staging-only migration password}
+      DATABASE_RUNTIME_PASSWORD: ${DATABASE_RUNTIME_PASSWORD:?Set a staging-only runtime password}
+      DATABASE_WORKER_PASSWORD: ${DATABASE_WORKER_PASSWORD:?Set a staging-only worker password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-stage7-roles.sh:/docker-entrypoint-initdb.d/01-runtime.sh:ro
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U allmanager_bootstrap -d allmanager_stage7"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *app
+    environment:
+      <<: *env
+      REQUIRE_RESTRICTED_RUNTIME_DB: "0"
+      DATABASE_URL: postgresql://allmanager_migrator:${DATABASE_MIGRATOR_PASSWORD}@db:5432/allmanager_stage7
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      <<: *env
+      DATABASE_URL: postgresql://allmanager_runtime:${DATABASE_RUNTIME_PASSWORD}@db:5432/allmanager_stage7
+    command: ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--threads", "8", "--access-logfile", "-", "--access-logformat", "%(m)s %(U)s %(s)s %(D)s", "--error-logfile", "-"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready/', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  ingress:
+    image: haproxy:3.2.28-alpine
+    command: ["haproxy", "-W", "-db", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    user: haproxy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${STAGE7_API_PORT:-8007}:8080"
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      private: {}
+      ingress: {gw_priority: 1}
+    depends_on:
+      api:
+        condition: service_healthy
+  worker:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      <<: *env
+      DATABASE_URL: postgresql://allmanager_worker:${DATABASE_WORKER_PASSWORD}@db:5432/allmanager_stage7
+    command: ["python", "manage.py", "run_communications_worker", "--interval", "2", "--budget", "50"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    # Distinct heartbeat health, not the API's HTTP readiness.
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "stage7_probe", "--heartbeat-only"]
+      interval: 15s
+      timeout: 8s
+      retries: 6
+      start_period: 25s
+  retention:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      <<: *env
+      DATABASE_URL: postgresql://allmanager_worker:${DATABASE_WORKER_PASSWORD}@db:5432/allmanager_stage7
+    command: ["/bin/sh", "deploy/stage7/demo-retention.sh"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "deploy/stage7/retention_check.py"]
+      interval: 60s
+      timeout: 5s
+      retries: 2
+      start_period: 30s
+  monitor:
+    <<: *app
+    profiles: [ops]
+    environment:
+      <<: *env
+      DATABASE_URL: postgresql://allmanager_worker:${DATABASE_WORKER_PASSWORD}@db:5432/allmanager_stage7
+    command: ["python", "manage.py", "stage7_probe", "--ready-url", "http://api:8000/ready/"]
+networks:
+  private:
+    internal: true
+  ingress:
+    driver: bridge
+volumes:
+  pgdata:
+  redisdata:

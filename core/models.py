@@ -37,6 +37,15 @@ class Company(UUIDModel):
         choices=choices("onboarding moderation active suspended closed"),
     )
     next_lead_number = models.PositiveIntegerField(default=1)
+    country = models.CharField(max_length=2, blank=True)
+    contact_email = models.EmailField(blank=True)
+    contact_phone = models.CharField(max_length=20, blank=True)
+    hours = models.JSONField(default=dict)
+    settings = models.JSONField(default=dict)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    status_before_archive = models.CharField(max_length=20, blank=True)
+    deletion_requested_at = models.DateTimeField(null=True, blank=True)
+    organization = models.ForeignKey("core.Organization", null=True, blank=True, on_delete=models.PROTECT, related_name="companies")
 
 
 class TenantModel(UUIDModel):
@@ -54,6 +63,10 @@ class Membership(TenantModel):
     )
     permissions = models.JSONField(default=dict)
     branch_ids = models.JSONField(default=list)
+    service_ids = models.JSONField(default=list)
+    hours = models.JSONField(default=dict)
+    removed_at = models.DateTimeField(null=True, blank=True)
+    display_name = models.CharField(max_length=120, blank=True)
     transfer_phone = models.CharField(max_length=20, blank=True)
     disabled_at = models.DateTimeField(null=True, blank=True)
 
@@ -71,6 +84,11 @@ class AccessSession(UUIDModel):
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True)
     mfa_verified = models.BooleanField(default=False)
+    mfa_verified_at = models.DateTimeField(null=True)
+    refresh_hash = models.CharField(max_length=64, unique=True, null=True)
+    refresh_expires_at = models.DateTimeField(null=True)
+    family_started_at = models.DateTimeField(null=True)
+    family_id = models.UUIDField(null=True, db_index=True)
 
 
 class MFADevice(models.Model):
@@ -88,6 +106,8 @@ class Branch(TenantModel):
     landmarks = models.CharField(max_length=500, blank=True)
     hours = models.JSONField(default=dict)
     phones = models.JSONField(default=list)
+    email = models.EmailField(blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
 
 
 class Contact(TenantModel):
@@ -173,6 +193,7 @@ class Service(TenantModel):
     name = models.CharField(max_length=120)
     synonyms = models.JSONField(default=list)
     description = models.TextField(blank=True)
+    knowledge_details = models.JSONField(default=dict)
     price_type = models.CharField(
         max_length=24, choices=choices("exact range after_inspection")
     )
@@ -374,7 +395,7 @@ class Conversation(TenantModel):
     channel = models.CharField(
         max_length=20,
         default="widget",
-        choices=choices("widget telegram whatsapp instagram facebook phone"),
+        choices=choices("widget telegram whatsapp instagram facebook vk phone"),
     )
     external_id = models.CharField(max_length=200, blank=True)
     state = models.CharField(
@@ -666,6 +687,14 @@ class Invitation(TenantModel):
     token_hash = models.CharField(max_length=64, unique=True)
     expires_at = models.DateTimeField()
     accepted_at = models.DateTimeField(null=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    branch_ids = models.JSONField(default=list)
+    delivery = models.CharField(max_length=16, default="unavailable")
+
+    class Meta(TenantModel.Meta):
+        indexes = TenantModel.Meta.indexes + [
+            models.Index(fields=["company", "email", "expires_at"], name="core_invitation_pending_idx"),
+        ]
 
 
 class RealtimeEvent(models.Model):
@@ -676,3 +705,51 @@ class RealtimeEvent(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["company", "id"])]
+
+
+from .organization_models import CompanyLogo, Organization, OwnershipTransfer  # noqa: E402,F401
+
+# Account-domain models are intentionally not tenant-scoped.
+from .identity_models import AccountProfile, IdentityChallenge, IdentityRate, VerifiedContact  # noqa: E402,F401
+
+from .google_identity import GoogleIdentity  # noqa: E402,F401
+
+from .business_onboarding_models import (  # noqa: E402,F401
+    BusinessOnboarding, AssistantConfigurationVersion,
+)
+
+from .business_knowledge_models import (  # noqa: E402,F401
+    KnowledgeEntry, ServiceImportJob,
+)
+
+from .business_crm_models import (  # noqa: E402,F401
+    CRMContactProfile, CRMContactNote, CRMLeadWorkflow, CRMLeadFile, CRMStatusConfig,
+)
+
+from .business_calendar_models import (  # noqa: E402,F401
+    CalendarException, CalendarPolicy,
+)
+
+from .business_clinic_models import (  # noqa: E402,F401
+    ClinicSpecialty, ClinicRoom, ClinicDistrict, ClinicDoctor, ClinicPolicy, ClinicTicket, ClinicWait, ClinicEvent,
+)
+
+# Stage 4 communications: Django discovers models through the core app namespace.
+from .communications import models_delivery  # noqa: E402,F401
+from .communications import models_phone  # noqa: E402,F401
+from .communications import models_inbox  # noqa: E402,F401
+from .communications import models_widget  # noqa: E402,F401
+from .communications import models_channels  # noqa: E402,F401
+from .communications import models_sync  # noqa: E402,F401
+
+# Stage 5 models are registered explicitly; domain APIs never expose generic CRUD.
+from .platform5.access_models import PlatformOperationAudit  # noqa: E402,F401
+from .platform5.analytics_models import AnalyticsReportJob  # noqa: E402,F401
+from .platform5.moderation_models import ModerationQueue, ModerationReviewEvent  # noqa: E402,F401
+from .platform5.plans_models import PlanDefinition, PlanVersion, CompanyPlanAccess, PlanAccessRevision  # noqa: E402,F401
+from .platform5.support_models import SupportIndex, SupportTicket, SupportReply, SupportFile, SupportHistory  # noqa: E402,F401
+from .platform5.marketing_models import PublicRequest  # noqa: E402,F401
+from .gateway6.event_models import GatewayEvent  # noqa: E402,F401
+from .gateway6.models import GatewayTenantPolicy, GatewayConsent, GatewaySession, GatewayCall, GatewayAudit  # noqa: E402,F401
+
+from .demonstration.models import DemoQuota, DemoSession, DemoTemplate, DemoTransfer  # noqa: E402,F401

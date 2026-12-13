@@ -7,7 +7,7 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_DB: allmanager
+          POSTGRES_DB: stage3_business
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports: ['5432:5432']
@@ -19,12 +19,29 @@ jobs:
           --health-retries=15
     env:
       DJANGO_DEBUG: '1'
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/allmanager
+      STAGE2_SYNTHETIC_ONLY: '1'
+      STAGE3_SYNTHETIC_ONLY: '1'
+      STAGE4_SYNTHETIC_ONLY: '1'
+      STAGE5_SYNTHETIC_ONLY: '1'
+      STAGE6_SYNTHETIC_ONLY: '1'
+      GATEWAY6_SYNTHETIC_ENABLED: '1'
+      DEMONSTRATION_ENABLED: '1'
+      DEMONSTRATION_SYNTHETIC_ONLY: '1'
+      STAGE7_DEMO_FIXTURE_ONLY: '1'
+      ALLOW_OUTBOUND_EMAIL: '0'
+      MARKETING_REQUESTS_ENABLED: '1'
+      MARKETING_NOTICE_VERSION: 'isolated-synthetic-v1'
+      STAGE4_WIDGET_ORIGIN: http://127.0.0.1:4311
+      COMMUNICATIONS_OUTBOUND_ENABLED: '0'
+      PROVISION_PASSWORD: local-e2e-password-only
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/stage3_business
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install -r requirements.txt
+      - name: Review pinned public Python dependencies
+        run: python scripts/check-pypi-lock.py
       - name: Verify PostgreSQL connection before tests
         run: |
           python - <<'PYTHON'
@@ -34,8 +51,75 @@ jobs:
               print("PostgreSQL connection verified")
           PYTHON
       - run: python manage.py test core --noinput
+      - run: python -B -m unittest deploy.stage7.test_review
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py spectacular --file /tmp/openapi.yaml --validate --fail-on-warn
+      - name: Reject a stale checked-in API contract
+        run: diff -u openapi.yaml /tmp/openapi.yaml
+      - name: Create private ephemeral test authenticators
+        run: python scripts/ci-business-fixture-env.py
+      - name: Migrate fresh core and verify restricted runtime role
+        run: |
+          python manage.py migrate --noinput
+          python manage.py seed_core_fixture --include-platform
+          python manage.py seed_business_fixture
+          python manage.py seed_communications_fixture
+          python manage.py seed_platform_fixture
+          python manage.py seed_gateway_fixture --manifest /tmp/s6-ci-private.json
+          python manage.py seed_demonstration_fixture
+          python scripts/ci-runtime-db.py
+          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business python manage.py check_runtime_db
+      - name: Confirm a single slot across 50 ordinary concurrent bookings
+        env:
+          RUNTIME_DATABASE_URL: postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business
+          CALENDAR_RACE_SYNTHETIC: '1'
+          CALENDAR_RACE_API_URL: http://127.0.0.1:8088
+        run: |
+          set -euo pipefail
+          REQUIRE_RESTRICTED_RUNTIME_DB=1 DATABASE_URL="$RUNTIME_DATABASE_URL" gunicorn config.wsgi:application --bind 127.0.0.1:8088 --workers 2 --threads 32 --backlog 256 --timeout 80 --error-logfile /tmp/business-api.log &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in $(seq 1 40); do if curl -fsS http://127.0.0.1:8088/ready/ >/dev/null; then break; fi; sleep 1; done
+          python scripts/check-calendar-concurrency.py
+          python scripts/stage7-analytics-profile.py
+      - name: Complete the deterministic gateway through normal authenticated HTTP
+        run: |
+          set -euo pipefail
+          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business REQUIRE_RESTRICTED_RUNTIME_DB=1 gunicorn config.wsgi:application --bind 127.0.0.1:8087 --workers 2 --threads 4 --error-logfile /tmp/gateway6-api.log &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in $(seq 1 50); do if curl -fsS http://127.0.0.1:8087/ready/ >/dev/null; then break; fi; sleep 1; done
+          python scripts/verify-gateway6.py --api http://127.0.0.1:8087/api/v1 --manifest /tmp/s6-ci-private.json --case local
+      - name: Verify normal Stage 7 web-demo HTTP and fresh MFA against the non-owner API
+        run: |
+          set -euo pipefail
+          REQUIRE_RESTRICTED_RUNTIME_DB=1 DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business gunicorn config.wsgi:application --bind 127.0.0.1:8086 --workers 2 --threads 4 --error-logfile /tmp/demo7-api.log &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in $(seq 1 50);do if curl -fsS http://127.0.0.1:8086/ready/ >/dev/null; then break; fi; sleep 1;done
+          python scripts/verify-demonstration.py --api http://127.0.0.1:8086/api/v1
+      - name: Prove unattended clinic expiry with a real, restricted background worker
+        env:
+          STAGE4_SYNTHETIC_ONLY: '1'
+          COMMUNICATIONS_OUTBOUND_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          DATABASE_URL=postgresql://allmanager_worker:ci-worker-only@localhost:5432/stage3_business python manage.py run_communications_worker --interval 0.5 --budget 50 >/tmp/stage4-worker.log 2>&1 &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true' EXIT
+          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/stage3_business python scripts/verify-communications-worker.py
+          DATABASE_URL=postgresql://allmanager_worker:ci-worker-only@localhost:5432/stage3_business python manage.py stage7_probe --heartbeat-only
+      - name: Restore a synthetic backup with matching PostgreSQL clients
+        env:
+          STAGE7_REQUIRE_DEMO_WITNESS: '1'
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          RESTORE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/s2_restore
+        run: |
+          set -euo pipefail
+          docker exec -u postgres "$PG_CONTAINER" createdb s2_restore
+          docker exec -u postgres "$PG_CONTAINER" pg_dump -Fc stage3_business | docker exec -i -u postgres "$PG_CONTAINER" pg_restore --exit-on-error -d s2_restore
+          python scripts/verify-core-restore.py
+
 
   voice:
     runs-on: ubuntu-latest
@@ -56,5 +140,34 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '24'}
       - run: pnpm install --frozen-lockfile
+      - name: Review pinned public legacy dependencies
+        run: pnpm audit --audit-level=high --registry=https://registry.npmjs.org
       - run: pnpm typecheck
       - run: pnpm test
+
+  stage7-compose:
+    if: github.event_name == 'pull_request' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    env:
+      STAGE7_COMPOSE_CI: '1'
+      EXPECTED_STAGE7_PR_SHA: ${{ github.event.pull_request.head.sha }}
+      STAGE7_PUBLIC_REPO: ${{ github.repository }}
+      STAGE7_PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Checkout exact public pull-request head without credentials
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_STAGE7_PR_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$STAGE7_PUBLIC_REPO" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]
+          [[ "$STAGE7_PR_NUMBER" =~ ^[0-9]+$ ]]
+          export GIT_TERMINAL_PROMPT=0
+          git init -q .
+          git remote add origin "https://github.com/$STAGE7_PUBLIC_REPO.git"
+          git fetch -q --depth=1 --no-tags origin "refs/pull/$STAGE7_PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_STAGE7_PR_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: Rehearse the isolated synthetic Compose stack and restart
+        run: bash scripts/stage7-compose-ci.sh

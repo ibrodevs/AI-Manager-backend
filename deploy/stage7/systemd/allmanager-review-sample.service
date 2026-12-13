@@ -1,0 +1,12 @@
+[Unit]
+Description=Sample private ALL-manager HTTPS deployment pair
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/review/AI-Manager-backend
+ExecStart=/usr/bin/python3 -B deploy/stage7/review.py sample --config /srv/review-private/pair.json
+TimeoutStartSec=45s
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

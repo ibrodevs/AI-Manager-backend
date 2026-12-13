@@ -1,0 +1,19 @@
+[Unit]
+Description=ALL-manager isolated private staging (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=/srv/review/AI-Manager-backend
+Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin
+ExecStart=/usr/bin/python3 -B deploy/stage7/review.py %i --config /srv/review-private/pair.json
+Restart=on-failure
+RestartSec=8
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=default.target

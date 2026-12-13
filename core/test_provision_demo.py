@@ -12,7 +12,7 @@ from core import models as m
 from core.auth import digest, issue_session, requires_mfa
 
 
-@override_settings(DEBUG=False)
+@override_settings(DEBUG=False, ALLOW_DEMO_PASSWORD_LOGIN=True)
 class ProvisionDemoTests(TestCase):
     def provision(self):
         with patch.dict("os.environ", {"PROVISION_PASSWORD": "Demo-test-password-2026"}):
@@ -32,14 +32,14 @@ class ProvisionDemoTests(TestCase):
         self.assertTrue(first.data["mfaRequired"])
         totp = pyotp.TOTP(first.data["setupSecret"])
         otp = totp.now()
-        second = client.post("/api/v1/auth/login/", {
-            **credentials, "otp": otp
+        second = client.post("/api/v1/auth/mfa/verify/", {
+            "challengeId": first.data["challengeId"], "otp": otp
         }, format="json")
         # An OTP generated at the end of a 30-second interval can expire while
         # the test client handles the request. Retry only after a real rollover.
         if second.status_code == 400 and totp.now() != otp:
-            second = client.post("/api/v1/auth/login/", {
-                **credentials, "otp": totp.now()
+            second = client.post("/api/v1/auth/mfa/verify/", {
+                "challengeId": first.data["challengeId"], "otp": totp.now()
             }, format="json")
         self.assertEqual(second.status_code, 200)
         client.credentials(HTTP_AUTHORIZATION="Bearer " + second.data["token"])
@@ -63,7 +63,7 @@ class ProvisionDemoTests(TestCase):
         self.assertFalse(m.PhoneNumber.objects.exists())
         self.assertFalse(m.Outbox.objects.exists())
 
-    def test_owner_can_edit_and_send_widget_messages(self):
+    def test_owner_can_edit_and_save_widget_messages_locally(self):
         client = self.login()
 
         def command(name, *args):
@@ -83,7 +83,7 @@ class ProvisionDemoTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         conv = m.Conversation.objects.get(company=self.company)
         command("sendMessage", str(conv.pk), {"body": "Сообщение из кабинета"})
-        self.assertTrue(conv.messages.filter(body="Сообщение из кабинета", status="sent").exists())
+        self.assertTrue(conv.messages.filter(body="Сообщение из кабинета", status="saved_local").exists())
         response = client.post("/api/v1/resources/", {"name": "Новый пост", "kind": "room"}, format="json")
         self.assertEqual(response.status_code, 201, response.data)
 

@@ -1,4 +1,5 @@
 import json
+import time
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -61,6 +62,8 @@ class AssistantTurnTests(TestCase):
 
     def fill_kb(self, company, price):
         fields = {f["key"]: ["test"] if f["kind"] in ["list", "phones"] else "test" for b in BLOCKS for f in b["fields"]}
+        fields.pop("promo.text",None)
+        fields.pop("promo.dates",None)
         fields.update({"company.name": company.name, "company.sphere": "clinic", "style.greeting": "Здравствуйте."})
         m.Questionnaire.objects.create(company=company, version=1, fields=fields)
         m.Service.objects.create(company=company, name="Замена масла", price_type="exact", price_min=price, currency="KGS", synonyms=["масло"])
@@ -113,6 +116,23 @@ class AssistantTurnTests(TestCase):
         self.assertIn("Обслуживаем японские автомобили", seen[0])
         self.assertIn("Замена масла", seen[0])
         self.assertNotIn('"priceMin"', seen[0])
+
+    def test_existing_adapter_sees_only_published_permitted_service_columns(self):
+        # Capture locally: no provider request is sent.
+        seen = []
+        class Capture(Scripted):
+            def complete(self, system, messages, tools, max_tokens, knowledge=None):
+                seen.append(knowledge)
+                return super().complete(system,messages,tools,max_tokens,knowledge)
+        result = self.run_with([Capture(text("Готово."))],"Какие услуги есть?")
+        self.assertEqual(result.status_code,200)
+        self.assertTrue(seen and seen[0]["services"])
+        row=seen[0]["services"][0]
+        self.assertIn("priceMin",row)
+        self.assertIn("id",row)
+        self.assertNotIn("staffIds",row)
+        self.assertNotIn("branchIds",row)
+        self.assertNotIn("companyId",row)
 
     def test_model_receives_only_current_company_sales_script(self):
         m.Assistant.objects.update_or_create(company=self.a, defaults={"settings": {"salesScript": "Спроси модель автомобиля."}})
@@ -278,7 +298,10 @@ class AssistantTurnTests(TestCase):
     # --- AI 04: limits -------------------------------------------------------
 
     def test_rate_limit_returns_429(self):
-        with override_settings(AI_RATE_LIMIT_PER_MINUTE=1):
+        # This limit is per calendar minute. Two ordinary calls must be inside the same bucket
+        # even when the suite happens to start at xx:yy:59; do not change production clocks/limits.
+        with override_settings(AI_RATE_LIMIT_PER_MINUTE=1), patch("core.assistant.time", wraps=time) as clock:
+            clock.time.return_value = 1_800_000_015
             self.run_with([Scripted(text("1"))], "Первый", turn_id="rate-turn-0001")
             response = self.run_with([Scripted()], "Второй", turn_id="rate-turn-0002")
         self.assertEqual(response.status_code, 429)

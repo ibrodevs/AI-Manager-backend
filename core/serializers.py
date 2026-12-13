@@ -1,4 +1,5 @@
 import re, json
+from uuid import UUID
 from django.core.serializers.json import DjangoJSONEncoder
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.db import IntegrityError, models, transaction
@@ -72,10 +73,12 @@ class DomainSerializer(serializers.ModelSerializer):
                 telegramLinked=False,
             )
         if isinstance(obj, m.Call):
+            # Only the bounded owner export supplies this server-side, tenant-scoped map.
+            export_leads = self.context.get("phone_export_lead_ids")
             out.update(
                 isNewCaller=False,
                 numberId=str(obj.number_id or ""),
-                leadIds=[
+                leadIds=export_leads.get(obj.pk, []) if export_leads is not None else [
                     str(x)
                     for x in m.Lead.objects.filter(
                         company=obj.company, source="call", source_id=obj.pk
@@ -85,6 +88,8 @@ class DomainSerializer(serializers.ModelSerializer):
         return out
 
     def to_internal_value(self, data):
+        if not isinstance(data, dict):
+            return super().to_internal_value(data)
         mapped = {}
         fields = {f.name: f for f in self.Meta.model._meta.fields}
         for key, value in data.items():
@@ -105,32 +110,44 @@ class DomainSerializer(serializers.ModelSerializer):
                         {"company": "Компания задаётся сессией."}
                     )
                 if issubclass(f.related_model, m.TenantModel):
-                    if not f.related_model.objects.filter(
-                        pk=v, company=self.context["company"]
-                    ).exists():
-                        raise serializers.ValidationError({k: "Объект не найден."})
-                elif (
-                    k in ["user", "assignee"]
-                    and not m.Membership.objects.filter(
-                        company=self.context["company"], user_id=v, disabled_at=None
-                    ).exists()
-                ):
-                    raise serializers.ValidationError({k: "Сотрудник не найден."})
+                    try:
+                        pk = UUID(str(v))
+                    except (TypeError, ValueError):
+                        raise serializers.ValidationError({camel(k): "Некорректный идентификатор."})
+                    scoped = f.related_model.objects.filter(pk=pk, company=self.context["company"])
+                    if f.related_model is m.Branch:
+                        scoped = scoped.filter(archived_at__isnull=True)
+                    if not scoped.exists():
+                        raise serializers.ValidationError({camel(k): "Объект не найден."})
+                elif k in ["user", "assignee"]:
+                    key = str(v)
+                    if (
+                        not key.isascii() or not key.isdecimal() or len(key) > 19
+                        or int(key) > 2**63 - 1
+                        or not m.Membership.objects.filter(
+                            company=self.context["company"], user_id=key, disabled_at=None
+                        ).exists()
+                    ):
+                        raise serializers.ValidationError({k: "Сотрудник не найден."})
         for k, model in [
             ("branch_ids", m.Branch),
             ("service_ids", m.Service),
             ("staff_ids", m.Staff),
         ]:
-            if k in mapped and (
-                not isinstance(mapped[k], list)
-                or any(
-                    not model.objects.filter(
-                        company=self.context["company"], pk=x
-                    ).exists()
-                    for x in mapped[k]
-                )
-            ):
-                raise serializers.ValidationError({k: "Объект не найден."})
+            if k not in mapped:
+                continue
+            value = mapped[k]
+            if not isinstance(value, list) or len(value) > 100:
+                raise serializers.ValidationError({camel(k): "Ожидается список до 100 объектов."})
+            try:
+                ids = {UUID(str(item)) for item in value}
+            except (TypeError, ValueError):
+                raise serializers.ValidationError({camel(k): "Некорректный идентификатор."})
+            scoped = model.objects.filter(company=self.context["company"], pk__in=ids)
+            if model is m.Branch:
+                scoped = scoped.filter(archived_at__isnull=True)
+            if scoped.count() != len(ids):
+                raise serializers.ValidationError({camel(k): "Объект не найден."})
         return super().to_internal_value(mapped)
 
     def validate(self, data):
@@ -175,6 +192,10 @@ class DomainSerializer(serializers.ModelSerializer):
         ):
             raise serializers.ValidationError({"lostReason": "Укажите причину отказа."})
         if self.Meta.model is m.Service:
+            if "knowledge_details" in data:
+                value = data["knowledge_details"]
+                if not isinstance(value,dict) or any(key not in {"limits","upsell","exclusions"} or not isinstance(text,str) or len(text)>1000 for key,text in value.items()):
+                    raise serializers.ValidationError({"knowledgeDetails":"Разрешены текстовые ограничения, рекомендации и исключения (до 1000 символов)."})
             get = lambda k: data.get(k, getattr(self.instance, k, None))
             t, lo, hi = get("price_type"), get("price_min"), get("price_max")
             if t == "after_inspection" and (lo is not None or hi is not None):
@@ -188,14 +209,24 @@ class DomainSerializer(serializers.ModelSerializer):
         return data
 
 
+# Credential material and gateway bookkeeping are not business-domain fields.
+CALL_INTERNAL = {"session_token_hash", "session_expires_at", "lease_expires_at", "trunk_id", "last_sequence"}
+CALL_MANUAL = {"contact", "assignee", "rating", "rating_reason", "flags", "callback_done_at"}
+
+
 def serializer_for(model, readonly=()):
+    exclude = (["company", "created_by"] if model is m.Contact else
+               ["company"] if issubclass(model, m.TenantModel) else [])
+    if model is m.Call:
+        exclude = [*exclude, *sorted(CALL_INTERNAL)]
+        readonly = sorted({f.name for f in model._meta.fields} - set(exclude) - CALL_MANUAL)
+
     meta = type(
         "Meta",
         (),
         {
             "model": model,
-            "exclude": (["company", "created_by"] if model is m.Contact else
-                        ["company"] if issubclass(model, m.TenantModel) else []),
+            "exclude": exclude,
             "read_only_fields": ["id", "created_at", *readonly],
         },
     )
