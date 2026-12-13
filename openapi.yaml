@@ -10631,9 +10631,8 @@ components:
           readOnly: true
         rating:
           type: integer
-          maximum: 9223372036854775807
-          minimum: -9223372036854775808
-          format: int64
+          maximum: 32767
+          minimum: -32768
           nullable: true
         rating_reason:
           type: string
@@ -11101,9 +11100,8 @@ components:
           format: date-time
         interactions_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
       required:
       - created_at
       - id
@@ -13767,9 +13765,8 @@ components:
           readOnly: true
         rating:
           type: integer
-          maximum: 9223372036854775807
-          minimum: -9223372036854775808
-          format: int64
+          maximum: 32767
+          minimum: -32768
           nullable: true
         rating_reason:
           type: string
@@ -13904,9 +13901,8 @@ components:
           format: date-time
         interactions_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
     PatchedDemoTemplatePatchInput:
       type: object
       properties:
@@ -14229,9 +14225,8 @@ components:
           maxLength: 3
         duration_min:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         staff_ids: {}
         branch_ids: {}
@@ -15392,9 +15387,8 @@ components:
           maxLength: 3
         duration_min:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         staff_ids: {}
         branch_ids: {}
