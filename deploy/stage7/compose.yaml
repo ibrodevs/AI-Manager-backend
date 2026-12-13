@@ -80,8 +80,6 @@ services:
       <<: *env
       DATABASE_URL: postgresql://allmanager_runtime:${DATABASE_RUNTIME_PASSWORD}@db:5432/allmanager_stage7
     command: ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--threads", "8", "--access-logfile", "-", "--access-logformat", "%(m)s %(U)s %(s)s %(D)s", "--error-logfile", "-"]
-    ports:
-      - "127.0.0.1:${STAGE7_API_PORT:-8007}:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -92,6 +90,24 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+  ingress:
+    image: haproxy:3.2.28-alpine
+    command: ["haproxy", "-W", "-db", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    user: haproxy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${STAGE7_API_PORT:-8007}:8080"
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      private: {}
+      ingress: {gw_priority: 1}
+    depends_on:
+      api:
+        condition: service_healthy
   worker:
     <<: *app
     restart: unless-stopped
@@ -131,6 +147,8 @@ services:
 networks:
   private:
     internal: true
+  ingress:
+    driver: bridge
 volumes:
   pgdata:
   redisdata:

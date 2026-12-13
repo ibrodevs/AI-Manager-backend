@@ -37,7 +37,11 @@ has paid for, owns or is operating a permanent hosted environment.
    skips first Postgres init: prepare an agreed role migration/rotation
    procedure instead of expecting env edits to change existing credentials.
 3. Run the exact Next.js candidate behind TLS on the same host or an approved
-   private transport to this API. Default API binding is host loopback only.
+   private transport to this API. Only the non-root fixed HAProxy gateway
+   joins both bridges and binds the published port to host loopback;
+   Django, PostgreSQL, Redis, scheduler and workers stay on the internal-only
+   bridge without published ports or an external route. This loopback HTTP hop
+   must stay private behind a separately approved TLS ingress.
    For a production-mode Next.js BFF, set `DJANGO_API_URL` to the
    TLS-protected internal ingress (for example,
    `https://api-private.example.invalid/api/v1` with a certificate trusted by
@@ -175,6 +179,7 @@ legacy backend returned `503 unverified` and must not be promoted, even though
 common protected reads worked. Both binaries were returned to the previous
 build without reversing migrations; synthetic gateway and demo witnesses
 were unchanged. This evidence does not establish production compatibility.
-The public pull-request Docker job checks the exact backend SHA, runtime
+The public pull-request Docker job checks the host loopback through the fixed
+ingress proxy, the exact backend SHA, runtime
 role, Redis and PostgreSQL persistence on restart, and a fresh worker
 heartbeat without any permanent infrastructure.

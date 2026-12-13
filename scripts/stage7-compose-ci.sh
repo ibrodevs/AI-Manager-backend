@@ -65,27 +65,40 @@ wait_healthy() {
 }
 
 wait_ready() {
-  for ((n=0; n<90; n++)); do
-    if curl --fail --silent --max-time 3 "http://127.0.0.1:$port/ready/" >"$private/ready.json"; then break; fi
+  local phase=$1 http=000 n
+  for ((n=0; n<45; n++)); do
+    if http=$(curl --silent --max-time 3 --noproxy '*' --header 'Accept: application/json' \
+      --output "$private/ready.json" --write-out '%{http_code}' "http://127.0.0.1:$port/ready/") &&
+      [[ "$http" == 200 ]]; then break; fi
     sleep 2
   done
-  python3 - "$commit" "$private/ready.json" <<'PY'
-import json,sys
-ok=False
+  python3 - "$phase" "$http" "$commit" "$private/ready.json" <<'PYTHON'
+import json,re,sys
+phase,http,expected,path=sys.argv[1:]
+http=http if re.fullmatch(r"[0-9]{3}", http) else "000"
 try:
-    mark=json.load(open(sys.argv[2]))
-    ok=mark["status"]=="ready" and mark["backendCommit"]==sys.argv[1]        and mark["checks"]=={"database":"ok","tenantDatabase":"ok","cache":"ok","releaseIdentity":"ok"}        and mark["audioStorageEnabled"] is False and mark["providersConfigured"] is False
-except (KeyError, ValueError, TypeError):
-    pass
-if not ok:
+    with open(path) as stream: mark=json.load(stream)
+except (OSError, ValueError):
+    mark={}
+if not isinstance(mark,dict): mark={}
+checks=mark.get("checks")
+required={"database","tenantDatabase","cache","releaseIdentity"}
+good={key for key in required if isinstance(checks,dict) and checks.get(key)=="ok"}
+marker=mark.get("backendCommit")==expected
+ready=mark.get("status")=="ready"
+providers_off=mark.get("audioStorageEnabled") is False and mark.get("providersConfigured") is False
+print(f"{phase}: loopback ingress HTTP {http}; JSON object: {bool(mark)}; readiness: {ready}; " +
+      f"SHA match: {marker}; checks OK: {','.join(sorted(good)) or 'none'}; providers off: {providers_off}.")
+if not (http=="200" and ready and marker and good==required and providers_off):
     raise SystemExit("Host-loopback readiness or exact pull-request release marker failed.")
-PY
+PYTHON
 }
 
 silently compose_config "${compose[@]}" config --quiet
 silently start_stack "${compose[@]}" up --build --detach --wait --wait-timeout 175
 for svc in db redis api worker; do wait_healthy "$svc"; done
-wait_ready
+echo "Initial internal DB, Redis, API and worker checks healthy."
+wait_ready initial
 silently restricted_runtime "${compose[@]}" exec -T api python manage.py check_runtime_db
 silently restricted_worker "${compose[@]}" exec -T worker python manage.py check_runtime_db
 silently worker_heartbeat "${compose[@]}" exec -T worker python manage.py stage7_probe --heartbeat-only
@@ -127,15 +140,18 @@ silently write_witness witness set
 silently actual_redis_key bash -c '[[ "$("$@" redis-cli -n 1 EXISTS stage7-staging:1:compose-ci-witness)" == 1 ]]' -- "${compose[@]}" exec -T redis
 silently redis_version bash -c '[[ "$("$@" redis-cli --raw INFO server | tr -d "\r" | grep "^redis_version:")" == "redis_version:7.4.12" ]]' -- "${compose[@]}" exec -T redis
 
-silently stop_dependents "${compose[@]}" stop --timeout 15 worker api retention
+silently stop_dependents "${compose[@]}" stop --timeout 15 ingress worker api retention
 silently restart_durable "${compose[@]}" restart --timeout 15 db redis
 wait_healthy db
 wait_healthy redis
 # Poll until service readiness rather than treating startup or an old pulse as proof.
 pulse_floor="$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())')"
 silently start_dependents "${compose[@]}" start api worker retention
-wait_ready
+wait_healthy api
 wait_healthy worker
+echo "After restart, internal DB, Redis, API and worker checks healthy."
+silently restart_ingress "${compose[@]}" start ingress
+wait_ready restarted
 silently persisted_witness witness get
 silently fresh_heartbeat "${compose[@]}" exec -T -e CI_PULSE_FLOOR="$pulse_floor" worker python - <<'PY'
 import os,time
