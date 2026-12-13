@@ -144,7 +144,7 @@ def attempt(job, fn, *, transactional=True):
 def load_handlers():
     from . import inbox_dispatch, notifications, phone_delivery  # noqa: F401
     from core.gateway6 import events  # noqa: F401
-    from core import business_knowledge_worker  # noqa: F401
+    from core import business_knowledge_worker, business_service_import  # noqa: F401
     from core.platform5 import analytics_jobs  # noqa: F401
 
 

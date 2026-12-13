@@ -41,12 +41,14 @@ def tick(restrict_company=None, budget=50):
     from .phone import recover_human_timeouts
     from ..telephony import expire_stale_calls
     from ..business_knowledge_worker import expire_uploads, purge_inactive_uploads
+    from ..business_service_import import expire_imports, purge_inactive_imports
     from ..platform5.analytics_jobs import expire_reports, purge_inactive_reports
 
     failed = processed = 0
     try:
         purge_inactive_uploads(restrict_company)
         purge_inactive_reports(restrict_company)
+        purge_inactive_imports(restrict_company)
     except Exception:
         failed += 1
     if restrict_company is None:
@@ -63,6 +65,7 @@ def tick(restrict_company=None, budget=50):
                     now = timezone.now()
                     expire_uploads(company_id, now)
                     expire_reports(company_id, now)
+                    expire_imports(company_id, now)
                     if company.sphere in ("clinic","polyclinic"):
                         advance_locked(company, now)
                     remind_idle(company_id, at=now)

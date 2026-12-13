@@ -719,7 +719,7 @@ from .business_onboarding_models import (  # noqa: E402,F401
 )
 
 from .business_knowledge_models import (  # noqa: E402,F401
-    KnowledgeEntry,
+    KnowledgeEntry, ServiceImportJob,
 )
 
 from .business_crm_models import (  # noqa: E402,F401

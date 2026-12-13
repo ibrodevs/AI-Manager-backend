@@ -127,3 +127,70 @@ class AnalyticsReportTests(TestCase):
         self.assertEqual(other.get(PATH,{**self.query,"branch":str(self.fixture["north"].pk)}).status_code,404)
         self.assertEqual(other.get(PATH+"export/",{**self.query,"fileType":"xlsx","employee":str(self.one_member.pk)}).status_code,404)
         self.assertEqual(self.desk.get(PATH,{"from":"2021-01-01","to":DAY}).status_code,400)
+
+    def test_seven_crm_stages_use_company_labels_kanban_filters_and_exported_values(self):
+        crm = "/api/v1/business/crm/"
+        owner = get_user_model().objects.create_user("report-owner@example.invalid")
+        m.Membership.objects.create(company=self.co, user=owner, role="owner")
+        api = APIClient(HTTP_AUTHORIZATION="Bearer " + issue_session(owner, True), HTTP_X_COMPANY_ID=str(self.co.pk))
+        labels = {"scheduled": "Назначен приём", "completed": "Работа выполнена"}
+        config = api.patch(crm + "statuses/", {"labels": labels}, format="json")
+        self.assertEqual(config.status_code, 200, config.data)
+        # The fixture contains four legacy leads without separate workflow rows.
+        # Add the remaining stages using actual CRM transitions.
+        cohort_time = m.Lead.objects.filter(company=self.co, number=1).get().created_at
+        for number, code in enumerate(("scheduled", "completed", "cancelled"), 5):
+            lead = m.Lead.objects.create(
+                company=self.co, number=number, type="other", title="Synthetic confidential lead",
+                branch=self.fixture["south"], assignee=self.two, created_at=cohort_time,
+            )
+            saved = api.patch(f"{crm}leads/{lead.pk}/", {"status": code}, format="json")
+            self.assertEqual(saved.status_code, 200, saved.data)
+            self.assertEqual(saved.data["status"], code)
+        report = self.report()
+        stages = next((s for s in report["sections"] if s["key"] == "lead_stage"), None)
+        self.assertIsNotNone(stages)
+        codes = ["new", "in_progress", "awaiting_reply", "scheduled", "completed", "cancelled", "closed"]
+        self.assertEqual([r["key"] for r in stages["rows"]], codes)
+        for row in stages["rows"]:
+            kanban = self.desk.get(crm + "leads/", {"status": row["key"]})
+            self.assertEqual(kanban.status_code, 200, kanban.data)
+            self.assertEqual((row["label"], row["value"]), (config.data["labels"][row["key"]], 1))
+            self.assertEqual(row["value"], kanban.data["count"])
+        self.assertEqual(sum(r["value"] for r in stages["rows"]), metric(report, "leads", "total"))
+        self.assertEqual(metric(report, "lead_status", "won"), 2)
+        self.assertEqual(metric(report, "lead_status", "in_progress"), 2)
+        self.assertNotIn("Synthetic confidential lead", str(report))
+        expected = [[str(cell) for cell in row] for row in export_rows(report)]
+        for fmt in ("csv", "xlsx"):
+            response = api.get(PATH + "export/", {**self.query, "fileType": fmt})
+            self.assertEqual(response.status_code, 200)
+            rows = (list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
+                    if fmt == "csv" else parse_xlsx(response.content))
+            self.assertEqual(rows, expected)
+            self.assertIn([stages["label"], labels["scheduled"], "1", "шт.", ""], rows)
+        selected = self.report({"branch": str(self.fixture["south"].pk), "employee": str(self.two_member.pk)})
+        self.assertEqual([metric(selected, "lead_stage", code) for code in codes], [1, 0, 0, 1, 1, 1, 0])
+        separate = self.session(self.neighbor, self.other).get(PATH, self.query).json()
+        self.assertNotIn(labels["scheduled"], str(separate))
+        self.assertEqual([metric(separate, "lead_stage", code) for code in codes], [0] * 7)
+
+    def test_same_legacy_value_does_not_collapse_crm_changes_in_the_selected_cohort(self):
+        crm = "/api/v1/business/crm/leads/"
+        lead = m.Lead.objects.get(company=self.co, number=3)
+        for stage in ("scheduled", "in_progress", "scheduled"):
+            response = self.desk.patch(f"{crm}{lead.pk}/", {"status": stage}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+            report = self.report()
+            self.assertEqual(metric(report, "lead_status", "in_progress"), 1)
+            self.assertEqual(metric(report, "lead_stage", "scheduled"), int(stage == "scheduled"))
+            self.assertEqual(metric(report, "lead_stage", "in_progress"), int(stage == "in_progress"))
+        updated = self.desk.post("/api/v1/commands/updateLead/",
+                                 {"args": [str(lead.pk), {"status": "waiting"}]}, format="json")
+        self.assertEqual(updated.status_code, 200, updated.data)
+        report = self.report()
+        self.assertEqual(metric(report, "lead_stage", "scheduled"), 0)
+        self.assertEqual(metric(report, "lead_stage", "awaiting_reply"), 2)
+        self.assertEqual(metric(report, "lead_status", "waiting"), 2)
+        tomorrow = self.report({"from": "2024-11-07", "to": "2024-11-07"})
+        self.assertEqual(metric(tomorrow, "lead_stage", "awaiting_reply"), 0)

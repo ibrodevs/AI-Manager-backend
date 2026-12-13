@@ -1211,6 +1211,9 @@ def make_viewset(model, access, readonly):
             kwargs = {"company": self.request.company}
             if model is m.Contact:
                 kwargs["created_by"] = self.request.user
+            if model is m.Service:
+                # Share the catalogue lock with upsertServices and imports.
+                m.Company.objects.select_for_update().get(pk=self.request.company.pk)
             instance = serializer.save(**kwargs)
             s.audit(self.request, "create", instance.pk)
 
@@ -1218,6 +1221,8 @@ def make_viewset(model, access, readonly):
         def partial_update(self, request, *args, **kwargs):
             c = context(request)
             s.demand(c, "edit_ops" if model is m.Contact else access)
+            if model is m.Service:
+                m.Company.objects.select_for_update().get(pk=c.company.pk)
             if model is m.Invoice:
                 raise PermissionDenied("Счета изменяет только платформа.")
             if model is m.Lead:

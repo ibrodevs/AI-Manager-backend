@@ -8,7 +8,7 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
-from core import models as m
+from core import business_crm as crm, models as m
 from core.business_clinic_models import ClinicEvent, ClinicTicket, ClinicWait
 from core.communications.models_inbox import InboxAction, InboxRead, InboxThread
 from core.communications.models_phone import PhoneLeg
@@ -107,7 +107,9 @@ def report(c, query, *, now=None):
     end = datetime.combine(end_day+timedelta(days=1),time.min,zone).astimezone(UTC.utc)
 
     calls_q = m.Call.objects.filter(company=company,started_at__gte=start,started_at__lt=end)
-    leads_q = m.Lead.objects.filter(company=company,created_at__gte=start,created_at__lt=end)
+    # Keep the same tenant selection and current workflow as the Kanban.
+    # CRM joins the optional one-to-one stage once, not per lead.
+    leads_q = crm.leads(c).filter(created_at__gte=start,created_at__lt=end)
     chat_q = m.Conversation.objects.filter(company=company,channel__in=CHAT_CHANNELS,created_at__gte=start,created_at__lt=end)
     book_q = m.Appointment.objects.filter(company=company,starts_at__gte=start,starts_at__lt=end,
                                          status__in=("held","booked","done","no_show"),resource__company=company)
@@ -123,7 +125,7 @@ def report(c, query, *, now=None):
         book_q = book_q.filter(lead__company=company,lead__assignee_id=uid)
 
     calls = vals(calls_q,"id","started_at","connected_at","ended_at","duration_s","outcome","end_reason","transferred","assignee_id")
-    leads = vals(leads_q,"id","created_at","source","source_id","assignee_id","status","closed_at","due_at")
+    leads = vals(leads_q,"id","created_at","source","source_id","assignee_id","status","stage_code","closed_at","due_at")
     chats = vals(chat_q,"id","created_at","channel","assignee_id","state")
     bookings=vals(book_q,"id","lead__assignee_id","status")
     call_ids=[x["id"] for x in calls]
@@ -172,6 +174,8 @@ def report(c, query, *, now=None):
     handled_s=[(x["closed_at"]-x["created_at"]).total_seconds() for x in closed if x["closed_at"] and x["closed_at"]>=x["created_at"]]
     overdue=[x for x in leads if x["status"] not in CLOSED_LEAD and x["due_at"] and x["due_at"]<now]
     by_state=Counter(x["status"] for x in leads)
+    by_stage = Counter(x["stage_code"] for x in leads)
+    stage_labels = crm.workflow_config(company)["labels"]
     by_src=Counter(x["source"] for x in leads)
     by_channel=Counter(x["channel"] for x in chats)
     hours=Counter(x["started_at"].astimezone(zone).hour for x in calls)
@@ -201,6 +205,9 @@ def report(c, query, *, now=None):
         measure("average","Среднее время обработки закрытой заявки",average(handled_s),"сек.","От создания до сохранённого закрытия; без незаполненной даты."),
       ]),
       group("lead_status","Статусы заявок",[measure(k,name,by_state[k],"шт.") for k,name in LEAD_STATES.items()]),
+      group("lead_stage", "Этапы CRM", [
+          measure(code, stage_labels[code], by_stage[code], "шт.") for code in crm.STAGES
+      ]),
       group("lead_sources","Источники заявок",[measure(k,name,by_src[k],"шт.") for k,name in SOURCES.items()]),
       group("chats","Чаты",[
         measure("total","Всего диалогов",len(chats),"шт."),
@@ -279,6 +286,7 @@ def report(c, query, *, now=None):
     return dict(filters=applied,timezone=str(zone),branches=branches,employees=staff,sections=sections,trend=trend,
                 unavailable=UNAVAILABLE,grains=[
                     "Даты в часовом поясе компании, обе включительно. События после полуночи следующего дня не попадают в отчёт.",
+                    "Этапы CRM — текущие стадии заявок, созданных за период, с сегодняшними названиями. Это не история переходов. В разделе «Статусы заявок» те же заявки сгруппированы по пяти общим статусам.",
                     "Сотрудник — текущий ответственный звонка, заявки, чата; для записи — ответственный связанной заявки. Имя сотрудника не используется для сопоставления.",
                     "Отчёт показывает текущие состояния отобранных событий. Текущие роли, контакты, тексты переписки, номера и аудиофайлы в отчёт не выгружаются.",
                 ])
