@@ -235,7 +235,7 @@ class Stage7LinkedJourneys(TestCase):
             self.assertEqual(sum(item["event"]=="integration.error" for item in feed),1)
             self.assertEqual(self.checked(other,"get",COMMS+"notifications/",200).data,[])
             # A new read attempt uses a new event after reviewing the API state, never the old write.
-            new=self.post(owner,SYNC+"attempts/",{**payload,"eventId":str(uuid4())},201)
+            new=self.post(owner,SYNC+"attempts/",{**payload,"eventId":str(uuid4()),"retryOf":first["id"]},201)
             self.assertNotEqual(first["id"],new["id"])
             def recovered(request):
                 self.assertEqual(request.method,"GET")

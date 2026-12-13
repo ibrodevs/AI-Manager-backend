@@ -5222,8 +5222,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: {}
+                $ref: '#/components/schemas/SyncConnectionState'
           description: ''
     put:
       operationId: api_v1_communications_sync_update
@@ -5299,6 +5298,18 @@ paths:
       - BearerAuth: []
       responses:
         '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncPlanState'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncPlanState'
+          description: ''
+        '409':
           content:
             application/json:
               schema:
@@ -10724,6 +10735,10 @@ components:
         eventId:
           type: string
           format: uuid
+        retryOf:
+          type: string
+          format: uuid
+          description: Only for a reviewed read of the latest eligible attempt.
         expectedRevision:
           type: integer
           minimum: 1
@@ -16859,6 +16874,169 @@ components:
       - consentToTicketSharing
       - requestId
       - subject
+    SyncAttemptState:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        mappingId:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+        reason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        retryAllowed:
+          type: boolean
+        notificationId:
+          type: string
+          format: uuid
+          nullable: true
+        externalDelivery:
+          type: boolean
+      required:
+      - createdAt
+      - eventId
+      - externalDelivery
+      - finishedAt
+      - id
+      - mappingId
+      - notificationId
+      - reason
+      - retryAllowed
+      - status
+    SyncConnectionState:
+      type: object
+      properties:
+        provider:
+          type: string
+        name:
+          type: string
+        entity:
+          type: string
+        target:
+          type: string
+        state:
+          type: string
+        revision:
+          type: integer
+        verified:
+          type: boolean
+        externalDelivery:
+          type: boolean
+        required:
+          type: string
+        mappings:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncMappingState'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncAttemptState'
+      required:
+      - entity
+      - externalDelivery
+      - history
+      - mappings
+      - name
+      - provider
+      - required
+      - revision
+      - state
+      - target
+      - verified
+    SyncMappingState:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        entity:
+          type: string
+        localId:
+          type: string
+          format: uuid
+        remoteId:
+          type: string
+        remoteVersion:
+          type: string
+        canPlan:
+          type: boolean
+        canReview:
+          type: boolean
+        latestAttempt:
+          allOf:
+          - $ref: '#/components/schemas/SyncAttemptState'
+          nullable: true
+      required:
+      - canPlan
+      - canReview
+      - entity
+      - id
+      - latestAttempt
+      - localId
+      - remoteId
+      - remoteVersion
+    SyncPlanState:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        mappingId:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+        reason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        retryAllowed:
+          type: boolean
+        notificationId:
+          type: string
+          format: uuid
+          nullable: true
+        externalDelivery:
+          type: boolean
+        plan:
+          type: object
+          additionalProperties: {}
+      required:
+      - createdAt
+      - eventId
+      - externalDelivery
+      - finishedAt
+      - id
+      - mappingId
+      - notificationId
+      - plan
+      - reason
+      - retryAllowed
+      - status
     TelephonyEnum:
       enum:
       - later
