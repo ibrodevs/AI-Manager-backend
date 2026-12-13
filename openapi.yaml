@@ -5765,6 +5765,795 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/demonstration/admin/review/:
+    post:
+      operationId: api_v1_demonstration_admin_review_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoReviewInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoReviewOutput'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/admin/review/lookup/:
+    post:
+      operationId: api_v1_demonstration_admin_review_lookup_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoReviewLookup'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoReviewOutput'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/admin/templates/:
+    get:
+      operationId: demo_admin_template_list
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoTemplateIndexOutput'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/admin/templates/{slug}/:
+    get:
+      operationId: demo_admin_template_get
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoTemplateSingleOutput'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+    patch:
+      operationId: api_v1_demonstration_admin_templates_partial_update
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedDemoTemplatePatchInput'
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoTemplateSingleOutput'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/session/:
+    get:
+      operationId: api_v1_demonstration_session_retrieve
+      parameters:
+      - in: header
+        name: X-Demo-Token
+        schema:
+          type: string
+        description: Private server-to-server demo session token. Not a URL parameter.
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoSessionEnvelope'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/session/actions/:
+    post:
+      operationId: api_v1_demonstration_session_actions_create
+      parameters:
+      - in: header
+        name: X-Demo-Token
+        schema:
+          type: string
+        description: Private server-to-server demo session token. Not a URL parameter.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoActionInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoChanged'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/session/result/:
+    get:
+      operationId: api_v1_demonstration_session_result_retrieve
+      parameters:
+      - in: header
+        name: X-Demo-Token
+        schema:
+          type: string
+        description: Private server-to-server demo session token. Not a URL parameter.
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoSessionEnvelope'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/session/result/shared/:
+    get:
+      operationId: api_v1_demonstration_session_result_shared_retrieve
+      parameters:
+      - in: header
+        name: X-Demo-Result-Token
+        schema:
+          type: string
+        description: Separate short-lived read-only result credential. Never a URL
+          query.
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoSessionEnvelope'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/sessions/:
+    post:
+      operationId: api_v1_demonstration_sessions_create
+      parameters:
+      - in: header
+        name: X-Demo-Token
+        schema:
+          type: string
+        description: BFF passes this browser's existing demo cookie, if any.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoStartInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoStarted'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/templates/:
+    get:
+      operationId: api_v1_demonstration_templates_retrieve
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoTemplateIndexOutput'
+          description: ''
+  /api/v1/demonstration/transfer/:
+    post:
+      operationId: api_v1_demonstration_transfer_create
+      parameters:
+      - in: header
+        name: X-Company-ID
+        schema:
+          type: string
+        description: Exact selected company, active owner membership and recent MFA
+          required.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoTransferInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoTransferOutput'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+  /api/v1/demonstration/transfer/preview/:
+    post:
+      operationId: api_v1_demonstration_transfer_preview_create
+      parameters:
+      - in: header
+        name: X-Company-ID
+        schema:
+          type: string
+        description: Exact selected company, active owner membership and recent MFA
+          required.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoCodeInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoTransferOutput'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoError'
+          description: ''
   /api/v1/events/:
     get:
       operationId: api_v1_events_retrieve
@@ -10491,7 +11280,7 @@ components:
           type: string
           maxLength: 150
         decision:
-          $ref: '#/components/schemas/DecisionEnum'
+          $ref: '#/components/schemas/DecideInputDecisionEnum'
         revision:
           type: integer
           minimum: 1
@@ -10508,6 +11297,20 @@ components:
       - note
       - reason
       - revision
+    DecideInputDecisionEnum:
+      enum:
+      - changes_requested
+      - approved
+      - rejected
+      - blocked
+      - reopen
+      type: string
+      description: |-
+        * `changes_requested` - changes_requested
+        * `approved` - approved
+        * `rejected` - rejected
+        * `blocked` - blocked
+        * `reopen` - reopen
     Decision:
       type: object
       properties:
@@ -10523,20 +11326,546 @@ components:
       required:
       - expectedRevision
       - remoteVersion
-    DecisionEnum:
+    DemoActionEnum:
       enum:
-      - changes_requested
-      - approved
-      - rejected
-      - blocked
-      - reopen
+      - switch_role
+      - create_lead
+      - create_booking
+      - finish
+      - approve_result_link
+      - revoke_result_link
+      - revoke
       type: string
       description: |-
-        * `changes_requested` - changes_requested
+        * `switch_role` - switch_role
+        * `create_lead` - create_lead
+        * `create_booking` - create_booking
+        * `finish` - finish
+        * `approve_result_link` - approve_result_link
+        * `revoke_result_link` - revoke_result_link
+        * `revoke` - revoke
+    DemoActionInput:
+      type: object
+      properties:
+        action:
+          $ref: '#/components/schemas/DemoActionEnum'
+        requestId:
+          type: string
+          format: uuid
+        role:
+          $ref: '#/components/schemas/DemoRoleEnum'
+        slotId:
+          type: string
+          maxLength: 32
+          pattern: ^[a-z0-9][a-z0-9-]{0,31}$
+        consent:
+          type: boolean
+      required:
+      - action
+      - requestId
+    DemoAssistant:
+      type: object
+      properties:
+        greeting:
+          type: string
+          maxLength: 200
+        tone:
+          type: string
+          maxLength: 80
+      required:
+      - greeting
+      - tone
+    DemoBooking:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          type: string
+        slotId:
+          type: string
+        label:
+          type: string
+      required:
+      - id
+      - label
+      - role
+      - slotId
+    DemoChanged:
+      type: object
+      properties:
+        session:
+          $ref: '#/components/schemas/DemoSessionOutput'
+        replayed:
+          type: boolean
+        resultToken:
+          type: string
+      required:
+      - replayed
+      - session
+    DemoCodeInput:
+      type: object
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          pattern: ^[A-Za-z0-9_-]{32}$
+      required:
+      - code
+    DemoError:
+      type: object
+      properties:
+        detail:
+          type: string
+        code:
+          type: string
+      required:
+      - detail
+    DemoFaq:
+      type: object
+      properties:
+        question:
+          type: string
+          maxLength: 240
+        answer:
+          type: string
+          maxLength: 500
+      required:
+      - answer
+      - question
+    DemoHistory:
+      type: object
+      properties:
+        action:
+          $ref: '#/components/schemas/DemoActionEnum'
+        at:
+          type: string
+          format: date-time
+        label:
+          type: string
+      required:
+      - action
+      - at
+      - label
+    DemoLead:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          type: string
+      required:
+      - id
+      - role
+    DemoModeEnum:
+      enum:
+      - template
+      - your_business
+      type: string
+      description: |-
+        * `template` - template
+        * `your_business` - your_business
+    DemoNamed:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+      required:
+      - name
+    DemoPrice:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        amount:
+          type: integer
+          maximum: 1000000
+          minimum: 0
+        currency:
+          $ref: '#/components/schemas/CurrencyEnum'
+      required:
+      - amount
+      - currency
+      - name
+    DemoReviewFields:
+      type: object
+      properties:
+        brandName:
+          type: string
+          maxLength: 120
+        businessDescription:
+          type: string
+          maxLength: 500
+    DemoReviewInput:
+      type: object
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          pattern: ^[A-Za-z0-9_-]{32}$
+        reason:
+          type: string
+          maxLength: 150
+        expectedVersion:
+          type: integer
+          maximum: 1000000000
+          minimum: 1
+        decision:
+          $ref: '#/components/schemas/DemoReviewInputDecisionEnum'
+        fields:
+          $ref: '#/components/schemas/DemoReviewFields'
+      required:
+      - code
+      - decision
+      - expectedVersion
+      - reason
+    DemoReviewInputDecisionEnum:
+      enum:
+      - approved
+      - rejected
+      type: string
+      description: |-
         * `approved` - approved
         * `rejected` - rejected
-        * `blocked` - blocked
-        * `reopen` - reopen
+    DemoReviewLookup:
+      type: object
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          pattern: ^[A-Za-z0-9_-]{32}$
+        reason:
+          type: string
+          maxLength: 150
+      required:
+      - code
+      - reason
+    DemoReviewModeEnum:
+      enum:
+      - your_business
+      type: string
+      description: '* `your_business` - your_business'
+    DemoReviewOutput:
+      type: object
+      properties:
+        mode:
+          $ref: '#/components/schemas/DemoReviewModeEnum'
+        sourceUrl:
+          type: string
+        reviewStatus:
+          type: string
+        version:
+          type: integer
+        fields:
+          $ref: '#/components/schemas/DemoReviewFields'
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - expiresAt
+      - fields
+      - mode
+      - reviewStatus
+      - sourceUrl
+      - version
+    DemoRoleEnum:
+      enum:
+      - autoservice
+      - clinic
+      - salon
+      - dental
+      - polyclinic
+      - general
+      type: string
+      description: |-
+        * `autoservice` - autoservice
+        * `clinic` - clinic
+        * `salon` - salon
+        * `dental` - dental
+        * `polyclinic` - polyclinic
+        * `general` - general
+    DemoSessionEnvelope:
+      type: object
+      properties:
+        session:
+          $ref: '#/components/schemas/DemoSessionOutput'
+      required:
+      - session
+    DemoSessionOutput:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        mode:
+          $ref: '#/components/schemas/DemoModeEnum'
+        role:
+          $ref: '#/components/schemas/DemoRoleEnum'
+        template:
+          $ref: '#/components/schemas/DemoTemplateOutput'
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        state:
+          $ref: '#/components/schemas/DemoSessionOutputStateEnum'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoHistory'
+        lead:
+          allOf:
+          - $ref: '#/components/schemas/DemoLead'
+          nullable: true
+        booking:
+          allOf:
+          - $ref: '#/components/schemas/DemoBooking'
+          nullable: true
+        resultLinkStatus:
+          $ref: '#/components/schemas/ResultLinkStatusEnum'
+        sourceUrl:
+          type: string
+          nullable: true
+        reviewStatus:
+          $ref: '#/components/schemas/DemoSessionOutputReviewStatusEnum'
+        accessCode:
+          type: string
+      required:
+      - booking
+      - createdAt
+      - expiresAt
+      - history
+      - id
+      - lead
+      - mode
+      - resultLinkStatus
+      - reviewStatus
+      - role
+      - sourceUrl
+      - state
+      - template
+    DemoSessionOutputReviewStatusEnum:
+      enum:
+      - not_requested
+      - pending
+      - approved
+      - rejected
+      type: string
+      description: |-
+        * `not_requested` - not_requested
+        * `pending` - pending
+        * `approved` - approved
+        * `rejected` - rejected
+    DemoSessionOutputStateEnum:
+      enum:
+      - active
+      - finished
+      - revoked
+      type: string
+      description: |-
+        * `active` - active
+        * `finished` - finished
+        * `revoked` - revoked
+    DemoSlot:
+      type: object
+      properties:
+        id:
+          type: string
+          maxLength: 32
+          pattern: ^[a-z0-9][a-z0-9-]{0,31}$
+        label:
+          type: string
+          maxLength: 120
+        service:
+          type: string
+          maxLength: 120
+      required:
+      - id
+      - label
+      - service
+    DemoStartInput:
+      type: object
+      properties:
+        role:
+          $ref: '#/components/schemas/DemoRoleEnum'
+        mode:
+          $ref: '#/components/schemas/DemoModeEnum'
+        sourceUrl:
+          type: string
+          maxLength: 254
+        sourceConfirmed:
+          type: boolean
+      required:
+      - mode
+      - role
+    DemoStarted:
+      type: object
+      properties:
+        session:
+          $ref: '#/components/schemas/DemoSessionOutput'
+        token:
+          type: string
+      required:
+      - session
+      - token
+    DemoTemplateIndexOutput:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoTemplateOutput'
+      required:
+      - enabled
+      - templates
+    DemoTemplateOutput:
+      type: object
+      properties:
+        companyName:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 500
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoNamed'
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoPrice'
+        staff:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoNamed'
+        schedule:
+          type: string
+          maxLength: 250
+        faq:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoFaq'
+        bookingRules:
+          type: string
+          maxLength: 500
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoSlot'
+        assistantSettings:
+          $ref: '#/components/schemas/DemoAssistant'
+        slug:
+          $ref: '#/components/schemas/DemoRoleEnum'
+        version:
+          type: integer
+          minimum: 1
+      required:
+      - assistantSettings
+      - bookingRules
+      - companyName
+      - description
+      - faq
+      - prices
+      - schedule
+      - services
+      - slots
+      - slug
+      - staff
+      - version
+    DemoTemplateSingleOutput:
+      type: object
+      properties:
+        template:
+          $ref: '#/components/schemas/DemoTemplateOutput'
+      required:
+      - template
+    DemoTransferInput:
+      type: object
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          pattern: ^[A-Za-z0-9_-]{32}$
+        confirm:
+          type: boolean
+        expectedCompanyId:
+          type: string
+          format: uuid
+        expectedVersion:
+          type: integer
+          minimum: 1
+        expectedFields:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExpectedFieldsEnum'
+          maxItems: 2
+      required:
+      - code
+      - confirm
+      - expectedCompanyId
+      - expectedFields
+      - expectedVersion
+    DemoTransferOutput:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/DemoTransferOutputStatusEnum'
+        importedFields:
+          type: array
+          items:
+            type: string
+        skippedFields:
+          type: array
+          items:
+            type: string
+        targetCompanyName:
+          type: string
+        targetCompanyId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        reviewStatus:
+          $ref: '#/components/schemas/DemoTransferOutputReviewStatusEnum'
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+      - fields
+      - importedFields
+      - reviewStatus
+      - skippedFields
+      - status
+      - targetCompanyId
+      - targetCompanyName
+      - version
+    DemoTransferOutputReviewStatusEnum:
+      enum:
+      - approved
+      type: string
+      description: '* `approved` - approved'
+    DemoTransferOutputStatusEnum:
+      enum:
+      - transferred
+      - already_transferred
+      - preview
+      - no_changes
+      type: string
+      description: |-
+        * `transferred` - transferred
+        * `already_transferred` - already_transferred
+        * `preview` - preview
+        * `no_changes` - no_changes
     DepartmentInput:
       type: object
       properties:
@@ -10663,6 +11992,14 @@ components:
       required:
       - date
       - windows
+    ExpectedFieldsEnum:
+      enum:
+      - company.name
+      - company.description
+      type: string
+      description: |-
+        * `company.name` - company.name
+        * `company.description` - company.description
     Faq:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -12566,6 +13903,47 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+    PatchedDemoTemplatePatchInput:
+      type: object
+      properties:
+        companyName:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 500
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoNamed'
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoPrice'
+        staff:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoNamed'
+        schedule:
+          type: string
+          maxLength: 250
+        faq:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoFaq'
+        bookingRules:
+          type: string
+          maxLength: 500
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemoSlot'
+        assistantSettings:
+          $ref: '#/components/schemas/DemoAssistant'
+        expectedVersion:
+          type: integer
+          maximum: 1000000000
+          minimum: 1
     PatchedDraftInput:
       type: object
       properties:
@@ -13816,6 +15194,16 @@ components:
         * `room` - room
         * `box` - box
         * `equipment` - equipment
+    ResultLinkStatusEnum:
+      enum:
+      - not_requested
+      - prepared_only
+      - revoked
+      type: string
+      description: |-
+        * `not_requested` - not_requested
+        * `prepared_only` - prepared_only
+        * `revoked` - revoked
     ReviewHistoryOutput:
       type: object
       properties:

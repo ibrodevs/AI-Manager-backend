@@ -26,7 +26,9 @@ def runtime_database_issues(connection=None):
     if connection.vendor != "postgresql":
         return ["postgresql_required"]
 
+    from django.conf import settings
     tables = required_tenant_tables()
+    demo = "core_demosession" if settings.DEMONSTRATION_ENABLED else None
     with connection.cursor() as cursor:
         cursor.execute(
             """
@@ -60,7 +62,20 @@ def runtime_database_issues(connection=None):
             name: (enabled, forced, can_own, active, policy)
             for name, enabled, forced, can_own, active, policy in cursor.fetchall()
         }
+        if demo:
+            cursor.execute("""
+                SELECT c.relrowsecurity, c.relforcerowsecurity, NOT pg_has_role(c.relowner, 'MEMBER'),
+                       row_security_active(c.oid), array_agg(p.polname ORDER BY p.polname)
+                FROM pg_class c LEFT JOIN pg_policy p ON p.polrelid = c.oid
+                WHERE c.oid = to_regclass(%s)
+                GROUP BY c.oid, c.relrowsecurity, c.relforcerowsecurity, c.relowner
+                """, [demo])
+            anonymous = cursor.fetchone()
     issues = []
+    if demo and (not anonymous or not all(anonymous[:4]) or anonymous[4] != [
+        "demo_session_cleanup", "demo_session_create", "demo_session_read", "demo_session_write"
+    ]):
+        issues.append("unsafe_demonstration_session_policy")
     if superuser or bypassrls or creator or privileged_memberships:
         issues.append("privileged_runtime_role")
     for table in tables:

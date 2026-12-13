@@ -10,7 +10,8 @@ from rest_framework import serializers
 from . import models as m
 from .serializers import serialize, serializer_for, phone
 
-BLOCKS = json.loads((Path(__file__).parent / "questionnaire.json").read_text())
+# Packaged Russian JSON is UTF-8 independently of the operating system locale.
+BLOCKS = json.loads((Path(__file__).parent / "questionnaire.json").read_text(encoding="utf-8"))
 DEFAULT_ASSISTANT = dict(
     voice="ru-female-1",
     speed=1,

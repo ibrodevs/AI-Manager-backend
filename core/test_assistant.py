@@ -1,4 +1,5 @@
 import json
+import time
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -297,7 +298,10 @@ class AssistantTurnTests(TestCase):
     # --- AI 04: limits -------------------------------------------------------
 
     def test_rate_limit_returns_429(self):
-        with override_settings(AI_RATE_LIMIT_PER_MINUTE=1):
+        # This limit is per calendar minute. Two ordinary calls must be inside the same bucket
+        # even when the suite happens to start at xx:yy:59; do not change production clocks/limits.
+        with override_settings(AI_RATE_LIMIT_PER_MINUTE=1), patch("core.assistant.time", wraps=time) as clock:
+            clock.time.return_value = 1_800_000_015
             self.run_with([Scripted(text("1"))], "Первый", turn_id="rate-turn-0001")
             response = self.run_with([Scripted()], "Второй", turn_id="rate-turn-0002")
         self.assertEqual(response.status_code, 429)
