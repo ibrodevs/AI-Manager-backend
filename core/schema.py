@@ -11,6 +11,8 @@ class BearerScheme(OpenApiAuthenticationExtension):
 
 def document_error_envelope(result, generator, request, public):
     """Reuse one validation/authorization response contract for core v1 REST lists."""
+    from . import business_crm_schema as crm
+
     schemas = result.setdefault("components", {}).setdefault("schemas", {})
     schemas["CoreApiError"] = {
         "type": "object",
@@ -31,7 +33,7 @@ def document_error_envelope(result, generator, request, public):
         "/api/v1/contacts/", "/api/v1/leads/", "/api/v1/branches/",
         "/api/v1/services/", "/api/v1/staff/", "/api/v1/faq/",
         "/api/v1/resources/", "/api/v1/tickets/", "/api/v1/invoices/",
-        "/api/v1/calls/",
+        "/api/v1/calls/", crm.CONTACTS, crm.LEADS,
     }
     for path, route in result.get("paths", {}).items():
         if path not in collections:
@@ -53,4 +55,6 @@ def document_error_envelope(result, generator, request, public):
                         "schema": {"$ref": "#/components/schemas/CoreApiError"},
                     }},
                 })
+        if path in (crm.CONTACTS, crm.LEADS):
+            crm.describe_collection(path, route, schemas)
     return result
