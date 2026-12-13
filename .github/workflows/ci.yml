@@ -143,3 +143,30 @@ jobs:
         run: pnpm audit --audit-level=high --registry=https://registry.npmjs.org
       - run: pnpm typecheck
       - run: pnpm test
+
+  stage7-compose:
+    if: github.event_name == 'pull_request' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    env:
+      STAGE7_COMPOSE_CI: '1'
+      EXPECTED_STAGE7_PR_SHA: ${{ github.event.pull_request.head.sha }}
+      STAGE7_PUBLIC_REPO: ${{ github.repository }}
+      STAGE7_PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Checkout exact public pull-request head without credentials
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_STAGE7_PR_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$STAGE7_PUBLIC_REPO" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]
+          [[ "$STAGE7_PR_NUMBER" =~ ^[0-9]+$ ]]
+          export GIT_TERMINAL_PROMPT=0
+          git init -q .
+          git remote add origin "https://github.com/$STAGE7_PUBLIC_REPO.git"
+          git fetch -q --depth=1 --no-tags origin "refs/pull/$STAGE7_PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_STAGE7_PR_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: Rehearse the isolated synthetic Compose stack and restart
+        run: bash scripts/stage7-compose-ci.sh

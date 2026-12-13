@@ -38,8 +38,13 @@ has paid for, owns or is operating a permanent hosted environment.
    procedure instead of expecting env edits to change existing credentials.
 3. Run the exact Next.js candidate behind TLS on the same host or an approved
    private transport to this API. Default API binding is host loopback only.
-   Follow frontend configuration; point the BFF at `http://127.0.0.1:8007/api/v1`
-   as appropriate. Set the same exact frontend HTTPS origin on both apps,
+   For a production-mode Next.js BFF, set `DJANGO_API_URL` to the
+   TLS-protected internal ingress (for example,
+   `https://api-private.example.invalid/api/v1` with a certificate trusted by
+   private frontend processes). This is required by the release-status guard.
+   Direct loopback HTTP to port 8007 is only for isolated development and
+   backend-only CI that explicitly does not claim frontend pin verification.
+   Set the same exact frontend HTTPS origin on both apps,
    set `RELEASE_COMMIT_SHA` to the exact verified **frontend** Git SHA,
    `EXPECTED_BACKEND_COMMIT` to the independently approved **backend** SHA,
    `REQUIRE_RELEASE_IDENTITY=1`, use `DATA_SOURCE=django`, turn mock auth and indexing off, and restrict access
@@ -161,3 +166,15 @@ has paid for, owns or is operating a permanent hosted environment.
   proves old/new DB compatibility, and sets an owner-approved window,
   observability and rollback operator before any deploy. Do not reuse the
   synthetic passwords, domains, workload profile or fixtures.
+
+A separate local five-phase rehearsal (`rollback-pair-rehearsal` evidence in
+the Stage 7 report) checked both old and new binaries against the forward
+schema, including protected ordinary browser reads/MFA. The candidate pair
+returned `200 matched` through trusted local TLS. Candidate frontend with the
+legacy backend returned `503 unverified` and must not be promoted, even though
+common protected reads worked. Both binaries were returned to the previous
+build without reversing migrations; synthetic gateway and demo witnesses
+were unchanged. This evidence does not establish production compatibility.
+The public pull-request Docker job checks the exact backend SHA, runtime
+role, Redis and PostgreSQL persistence on restart, and a fresh worker
+heartbeat without any permanent infrastructure.
