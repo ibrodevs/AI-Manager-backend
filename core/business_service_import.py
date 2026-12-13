@@ -1,4 +1,4 @@
-"""Additive CSV imports. A signed preview alone never authorizes a write."""
+"""Additive CSV and plain XLSX imports. A signed preview alone never authorizes a write."""
 from datetime import timedelta
 from decimal import Decimal
 import hmac
@@ -18,7 +18,7 @@ from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
-from . import models as m, services as s
+from . import business_service_xlsx as xlsx, models as m, services as s
 from .auth import cipher
 from .business_knowledge_models import ServiceImportJob as Job
 from .business_knowledge_worker import StorageUnavailable
@@ -89,13 +89,17 @@ def _name_key(name):
     return " ".join(normalize("NFKC", name).casefold().split())
 
 
-def parse(raw, columns):
-    """Exactly the same bounded parser and mapping for preview and worker."""
+def _csv_rows(raw):
     try:
-        rows = extract(SimpleUploadedFile("import.csv", raw))["rows"]
+        return extract(SimpleUploadedFile("import.csv", raw))["rows"]
     except ValidationError:
         raise ValidationError("Проверьте CSV: UTF-8, до 300 строк данных, 40 столбцов и 40 000 символов.",
                               code="invalid_csv") from None
+
+
+def parse(raw, columns, version):
+    """Exactly the same bounded parser and mapping for preview and worker."""
+    rows = xlsx.rows(raw, columns["name"]) if version == xlsx.VERSION else _csv_rows(raw)
     indices = list(columns.values())
     if (len(rows) < 2 or len(set(indices)) != len(indices) or
             any(i >= len(rows[0]) or not rows[0][i].strip() for i in indices)):
@@ -141,20 +145,27 @@ def _conflict(company, items):
     return ""
 
 
+def read_file(upload, *, only_xlsx=False):
+    suffix = PurePath(upload.name).suffix.lower()
+    is_book = suffix == ".xlsx"
+    maximum = xlsx.MAX_XLSX if is_book else MAX_BYTES
+    if (not is_book and (only_xlsx or suffix != ".csv")) or len(upload.name) > 160 or not 0 < upload.size <= maximum:
+        raise ValidationError("Нужен простой XLSX до 1 МиБ." if only_xlsx else
+                              "Нужен CSV в UTF-8 до 40 000 символов или простой XLSX до 1 МиБ.", code="unsupported_file")
+    raw = upload.read(maximum + 1)
+    if len(raw) != upload.size or is_book != raw.startswith(b"PK\x03\x04"):
+        raise ValidationError("Проверьте формат файла и расширение.", code="unsupported_file")
+    return raw, xlsx.VERSION if is_book else VERSION
+
+
 def material(ctx, attrs):
-    upload = attrs["file"]
-    if (PurePath(upload.name).suffix.lower() != ".csv" or len(upload.name) > 160 or
-            not 0 < upload.size <= MAX_BYTES):
-        raise ValidationError("Нужен CSV в UTF-8 до 40 000 символов.", code="unsupported_file")
-    raw = upload.read(MAX_BYTES + 1)
-    if len(raw) != upload.size:
-        raise ValidationError("Не удалось прочитать CSV целиком.", code="invalid_csv")
+    raw, version = read_file(attrs["file"])
     key = uuid5(ctx.company.pk, f"service-import:{ctx.user.pk}:{ctx.member.pk}:{attrs['requestId']}")
-    return key, {field: attrs[field] for field in ("name", "price", "duration") if field in attrs}, raw
+    return key, {field: attrs[field] for field in ("name", "price", "duration") if field in attrs}, raw, version
 
 
-def _tag(key, currency, count, columns, raw):
-    meta = json.dumps([VERSION, str(key), currency, count, columns], sort_keys=True).encode()
+def _tag(key, currency, count, columns, raw, version):
+    meta = json.dumps([version, str(key), currency, count, columns], sort_keys=True).encode()
     return salted_hmac("service-import-v1", meta + b"\0" + raw, algorithm="sha256").hexdigest()
 
 
@@ -162,8 +173,8 @@ def _signer():
     return signing.Signer(salt="service-import-preview-v1")
 
 
-def preview(ctx, key, columns, raw):
-    items = parse(raw, columns)
+def preview(ctx, key, columns, raw, version):
+    items = parse(raw, columns, version)
     conflict = _conflict(ctx.company, items)
     if conflict == "catalogue_limit":
         raise ImportConflict("Справочник превышает предел проверки импорта.", code="catalogue_limit")
@@ -171,7 +182,7 @@ def preview(ctx, key, columns, raw):
         raise ImportConflict("Одна из услуг уже существует. Импорт не заменяет записи и цены.", code="duplicate_name")
     currency, count = ctx.company.currency, len(items)
     expires = (timezone.now() + LIFETIME).replace(microsecond=0)
-    tag = _tag(key, currency, count, columns, raw)
+    tag = _tag(key, currency, count, columns, raw, version)
     token = _signer().sign_object([tag, currency, count, int(expires.timestamp())])
     return {"previewToken": token, "expiresAt": expires, "currency": currency, "count": count, "items": items}
 
@@ -180,13 +191,13 @@ def _binding(row):
     return f"services:{row.company_id}:{row.actor_id}:{row.membership_id}:{row.pk}:{row.request_tag}:".encode()
 
 
-def submit(ctx, key, columns, raw, token):
+def submit(ctx, key, columns, raw, version, token):
     """Before entry, confirm the active user and lock the catalogue."""
     try:
         tag, currency, count, deadline = _signer().unsign_object(token)
     except (signing.BadSignature, ValueError, TypeError):
         raise ImportConflict() from None
-    if not hmac.compare_digest(tag, _tag(key, currency, count, columns, raw)):
+    if not hmac.compare_digest(tag, _tag(key, currency, count, columns, raw, version)):
         raise ImportConflict()
     previous = own(ctx).filter(pk=key).first()
     if previous:
@@ -201,7 +212,7 @@ def submit(ctx, key, columns, raw, token):
     if Job.objects.filter(company=ctx.company, status="queued").count() >= MAX_PENDING:
         raise ImportConflict("Дождитесь выполнения одной из задач импорта или отмените её.", code="import_limit")
     row = Job(pk=key, company=ctx.company, actor=ctx.user, membership_id=ctx.member.pk, request_tag=tag,
-              version=VERSION, currency=currency, row_count=count, expires_at=now + LIFETIME)
+              version=version, currency=currency, row_count=count, expires_at=now + LIFETIME)
     row.pending_file = cipher().encrypt(_binding(row) + json.dumps(columns).encode() + b"\n" + raw)
     row.save(force_insert=True)
     enqueue(ctx.company.pk, KIND, "services:" + str(row.pk), {"importId": str(row.pk)})
@@ -258,7 +269,7 @@ def prepare(job):
         with company_scope(job.company_id):
             private_storage()
             row = _pending(job).first()
-            if not row or state(row) != "queued" or row.version != VERSION:
+            if not row or state(row) != "queued" or row.version not in (VERSION, xlsx.VERSION):
                 return None
             company, _ = author(row.company_id, row.actor_id, row.membership_id)
             if company.currency != row.currency:
@@ -269,10 +280,10 @@ def prepare(job):
             return None
         mapping, raw = plain[len(prefix):].split(b"\n", 1)
         columns = json.loads(mapping)
-        tag = _tag(row.pk, row.currency, row.row_count, columns, raw)
+        tag = _tag(row.pk, row.currency, row.row_count, columns, raw, row.version)
         if not hmac.compare_digest(row.request_tag, tag):
             return None
-        items = parse(raw, columns)
+        items = parse(raw, columns, row.version)
         return items if len(items) == row.row_count else None
     except (PermissionDenied, PlanDenied, StorageUnavailable, InvalidToken, ValidationError, ValueError, TypeError):
         return None
@@ -295,7 +306,7 @@ def finish(job, items):
         return Outcome.suppressed("import_access_changed")
     if company.currency != row.currency:
         reason = "currency_changed"
-    elif row.version != VERSION or not items or len(items) != row.row_count:
+    elif row.version not in (VERSION, xlsx.VERSION) or not items or len(items) != row.row_count:
         reason = "preview_invalid"
     else:
         reason = _conflict(company, items)

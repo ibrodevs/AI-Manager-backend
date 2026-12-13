@@ -250,3 +250,118 @@ class OrganizationTests(TestCase):
         self.assertEqual(result.headers["Cache-Control"], "private, no-store")
         self.assertNotIn(b"discard-me", result.content)
         self.assertEqual(self.client_for(self.other, self.beta, mfa=True).get(BASE + "company/logo/").status_code, 404)
+
+    def check_operator_departure(self, route):
+        from .communications import inbox
+
+        desk = "/api/v1/communications/inbox/"
+        member_url = BASE + f"members/{self.alpha_member.pk}/"
+        alpha = {"HTTP_X_COMPANY_ID": str(self.alpha.pk)}
+        beta = {"HTTP_X_COMPANY_ID": str(self.beta.pk)}
+        # Both selected companies use the same already-issued session.
+        operator = self.client_for(self.member, mfa=True)
+        m.Membership.objects.create(user=self.member, company=self.beta, role="staff")
+        other = m.Conversation.objects.create(company=self.beta, state="operator", assignee=self.member)
+        closed, _, _ = inbox.ingest(self.alpha.pk, "widget", "closed", "visit", "Synthetic message")
+        active, _, _ = inbox.ingest(self.alpha.pk, "widget", "open", "hello", "Second message")
+        lead = m.Lead.objects.create(company=self.alpha, number=1, title="Synthetic task", assignee=self.member)
+        for conversation in (closed, active):
+            response = self.owner_api.post(desk + f"{conversation.pk}/action/",
+                {"action": "assign", "assigneeId": self.member.pk}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+        archived_url = desk + f"{closed.pk}/"
+        close = operator.post(archived_url + "action/", {"action": "close"}, format="json", **alpha)
+        self.assertEqual(close.status_code, 200, close.data)
+        previous = self.owner_api.get(archived_url).json()
+        self.assertEqual(previous["state"], "closed")
+        self.assertEqual(previous["history"][0]["kind"], "close")
+        self.assertEqual(operator.get(desk, **beta).data["count"], 1)
+
+        replacement = None
+        if route == "disable":
+            response = self.owner_api.patch(member_url, {"active": False}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+        elif route == "remove":
+            self.assertEqual(self.owner_api.delete(member_url).status_code, 204)
+        else:
+            replacement = self.other.pk
+            m.Membership.objects.create(company=self.alpha, user=self.other, role="staff")
+            response = self.owner_api.post("/api/v1/commands/disableMember/",
+                {"args": [str(self.alpha_member.pk), str(replacement)]}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+
+        self.assertEqual(operator.get(desk, **alpha).status_code, 404)
+        self.assertEqual(operator.get(desk, **beta).data["results"][0]["id"], str(other.pk))
+        archived = self.owner_api.get(desk, {"scope": "archive"}).data["results"]
+        self.assertEqual([(r["id"], r["assigneeId"]) for r in archived], [(str(closed.pk), None)])
+        after = self.owner_api.get(archived_url).json()
+        self.assertEqual(after["state"], "closed")
+        self.assertEqual(after["history"], previous["history"])
+        self.assertEqual(after["messages"], previous["messages"])
+        live = self.owner_api.get(desk, {"scope": "active"}).data["results"]
+        self.assertEqual([(r["id"], r["assigneeId"]) for r in live],
+                         [(str(active.pk), str(replacement) if replacement else None)])
+        report = self.owner_api.get("/api/v1/platform-management/analytics/").data
+        chats = next(s for s in report["sections"] if s["key"] == "chats")
+        self.assertEqual(next(r["value"] for r in chats["rows"] if r["key"] == "closed"), 1)
+        set_tenant(self.alpha.pk)
+        lead.refresh_from_db()
+        self.assertEqual(lead.assignee_id, replacement)
+        self.alpha_member.refresh_from_db()
+        self.assertIsNotNone(self.alpha_member.disabled_at)
+        self.assertEqual(self.alpha_member.removed_at is not None, route == "remove")
+
+    def test_disable_keeps_closed_inbox_history(self):
+        self.check_operator_departure("disable")
+
+    def test_remove_keeps_closed_inbox_history(self):
+        self.check_operator_departure("remove")
+
+    def test_legacy_disable_transfers_only_live_inbox_work(self):
+        self.check_operator_departure("legacy")
+
+    @patch("core.identity.send_contact_code")
+    def test_manual_reinvitation_archive_restore_and_open_session_lifecycle(self, sender):
+        invitations = BASE + "invitations/"
+        member_url = BASE + f"members/{self.alpha_member.pk}/"
+        previous = m.Conversation.objects.create(company=self.alpha, assignee=self.member, state="closed")
+        self.assertEqual(self.owner_api.delete(member_url).status_code, 204)
+        self.assertEqual(self.staff_api.get(BASE + "company/").status_code, 404)
+        for action in ("archive", "archive", "restore", "restore"):
+            self.assertEqual(self.owner_api.post(BASE + f"company/{action}/").status_code, 200)
+        # Restoring the company must not restore a removed membership.
+        self.assertEqual(self.staff_api.get(BASE + "company/").status_code, 404)
+
+        def invite():
+            result = self.owner_api.post(invitations, {"role": "staff", "email": self.member.email}, format="json")
+            self.assertEqual(result.status_code, 201)
+            self.assertEqual(result.data["delivery"], "manual")
+            return result.data
+
+        def accept(item):
+            token = item["inviteUrl"].split("/invite/")[1]
+            return self.staff_api.post(invitations + "accept/", {"token": token}, format="json")
+
+        withdrawn = invite()
+        self.assertEqual(self.owner_api.delete(invitations + withdrawn["id"] + "/").status_code, 204)
+        self.assertEqual(accept(withdrawn).status_code, 404)
+        expired = invite()
+        set_tenant(self.alpha.pk)
+        m.Invitation.objects.filter(company=self.alpha, pk=expired["id"]).update(
+            expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(accept(expired).status_code, 404)
+        older, current = invite(), invite()
+        self.assertEqual(accept(older).status_code, 404)
+        accepted = accept(current)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(accepted.data["member"]["id"], str(self.alpha_member.pk))
+        self.assertEqual(accept(current).status_code, 404)
+        self.assertEqual(self.staff_api.get(BASE + "company/").data["role"], "staff")
+        self.assertEqual(self.staff_api.get("/api/v1/communications/inbox/", {"scope": "archive"}).data["count"], 0)
+        set_tenant(self.alpha.pk)
+        previous.refresh_from_db()
+        self.assertEqual((previous.state, previous.assignee_id), ("closed", None))
+        audit = m.Audit.objects.filter(company=self.alpha)
+        for action in ("company.archive", "company.restore", "team.access_removed", "team.accept_invite"):
+            self.assertEqual(audit.filter(action=action).count(), 1, action)
+        sender.assert_not_called()

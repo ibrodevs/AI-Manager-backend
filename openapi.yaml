@@ -3820,6 +3820,28 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/business/knowledge/services/imports/columns/:
+    post:
+      operationId: service_import_columns
+      description: 'Только заголовки проверенного XLSX: без формул, скрытых данных
+        и форматов цен.'
+      tags:
+      - api
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ServiceColumnsInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceColumnsOutput'
+          description: ''
   /api/v1/business/knowledge/services/imports/preview/:
     post:
       operationId: service_import_preview
@@ -16277,12 +16299,41 @@ components:
       - id
       - name
       - price_type
+    ServiceColumnsInput:
+      type: object
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Простой XLSX до 1 МиБ, один видимый лист, только значения,
+            формат Общий.
+      required:
+      - file
+    ServiceColumnsOutput:
+      type: object
+      properties:
+        columns:
+          type: array
+          items:
+            type: string
+            maxLength: 2000
+          maxItems: 40
+          minItems: 2
+        count:
+          type: integer
+          maximum: 40
+          minimum: 2
+      required:
+      - columns
+      - count
     ServiceConfirmInput:
       type: object
       properties:
         file:
           type: string
           format: binary
+          description: 'CSV UTF-8 или простой XLSX до 1 МиБ: один лист, только значения
+            без формул.'
         name:
           type: integer
           maximum: 39
@@ -16379,6 +16430,8 @@ components:
         file:
           type: string
           format: binary
+          description: 'CSV UTF-8 или простой XLSX до 1 МиБ: один лист, только значения
+            без формул.'
         name:
           type: integer
           maximum: 39

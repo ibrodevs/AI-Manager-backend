@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
@@ -626,23 +627,29 @@ class BusinessAPITests(TestCase):
 
     def test_owner_mfa_enrolment_and_replay_rejection(self):
         self.client.credentials()
-        r = self.client.post(
-            "/api/v1/auth/login/",
-            {"email": self.owner.email, "password": "Strong-pass-9238"},
-            format="json",
-        )
-        self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.data["mfaRequired"])
-        self.assertNotIn("token", r.data)
-        otp = pyotp.TOTP(r.data["setupSecret"]).now()
-        payload = {
-            "challengeId": r.data["challengeId"],
-            "otp": otp,
-        }
-        r = self.client.post("/api/v1/auth/mfa/verify/", payload, format="json")
-        self.assertIn("token", r.data)
-        r = self.client.post("/api/v1/auth/mfa/verify/", payload, format="json")
-        self.assertEqual(r.status_code, 400)
+        now = timezone.now()
+        stable_at = now.replace(second=5 if now.second < 30 else 35, microsecond=0)
+        # The real verifier rejects codes from a different 30-second window.
+        # Keep only the test clock fixed; the actual verification and replay
+        # protections run unchanged over an RFC 6238 code for this window.
+        with patch("django.utils.timezone.now", return_value=stable_at):
+            r = self.client.post(
+                "/api/v1/auth/login/",
+                {"email": self.owner.email, "password": "Strong-pass-9238"},
+                format="json",
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.data["mfaRequired"])
+            self.assertNotIn("token", r.data)
+            payload = {
+                "challengeId": r.data["challengeId"],
+                "otp": pyotp.TOTP(r.data["setupSecret"]).at(stable_at),
+            }
+            r = self.client.post("/api/v1/auth/mfa/verify/", payload, format="json")
+            self.assertEqual(r.status_code, 200, r.data)
+            self.assertIn("token", r.data)
+            r = self.client.post("/api/v1/auth/mfa/verify/", payload, format="json")
+            self.assertEqual(r.status_code, 400)
 
     def test_disabling_members_revokes_tenant_access(self):
         member = m.Membership.objects.get(user=self.staff, company=self.a)

@@ -11,24 +11,35 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import business_service_import as jobs, models as m, services as s
+from . import business_service_import as jobs, business_service_xlsx as xlsx, models as m, services as s
 from .business_knowledge import MappingUpload, ctx_for, validated
 from .business_knowledge_models import IMPORT_STATES
 
 
 @extend_schema_field(OpenApiTypes.BINARY)
-class ServiceCSVField(serializers.FileField):
+class ServiceTableField(serializers.FileField):
     """This endpoint accepts multipart bytes, never a remote file URI."""
 
 
-class ServicePreviewInput(MappingUpload):
-    file = ServiceCSVField()
-    requestId = serializers.UUIDField()
-
+class SingleUpload:
     def to_internal_value(self, data):
         if set(data) - set(self.fields) or any(len(data.getlist(key)) != 1 for key in data):
-            raise ValidationError("Передайте один CSV и одно значение каждого параметра.")
+            raise ValidationError("Передайте один файл и одно значение каждого параметра.")
         return super().to_internal_value(data)
+
+
+class ServiceColumnsInput(SingleUpload, serializers.Serializer):
+    file = ServiceTableField(help_text="Простой XLSX до 1 МиБ, один видимый лист, только значения, формат Общий.")
+
+
+class ServiceColumnsOutput(serializers.Serializer):
+    columns = serializers.ListField(child=serializers.CharField(max_length=2000), min_length=2, max_length=40)
+    count = serializers.IntegerField(min_value=2, max_value=40)
+
+
+class ServicePreviewInput(SingleUpload, MappingUpload):
+    file = ServiceTableField(help_text="CSV UTF-8 или простой XLSX до 1 МиБ: один лист, только значения без формул.")
+    requestId = serializers.UUIDField()
 
 
 class ServiceConfirmInput(ServicePreviewInput):
@@ -99,6 +110,18 @@ class ServiceImportView(APIView):
         response["Cache-Control"] = "private, no-store"
         response["X-Content-Type-Options"] = "nosniff"
         return response
+
+
+class ServiceImportColumns(ServiceImportView):
+    @extend_schema(operation_id="service_import_columns", request={"multipart/form-data": ServiceColumnsInput},
+                   description="Только заголовки проверенного XLSX: без формул, скрытых данных и форматов цен.",
+                   responses=ServiceColumnsOutput)
+    def post(self, request):
+        authorized(request)
+        attrs = validated(ServiceColumnsInput, request.data)
+        raw, _ = jobs.read_file(attrs["file"], only_xlsx=True)
+        columns = xlsx.rows(raw)[0]
+        return Response({"columns": columns, "count": len(columns)})
 
 
 class ServiceImportPreview(ServiceImportView):

@@ -8,6 +8,7 @@ urlpatterns = [
     path("documents/preview/", kb.Preview.as_view()),
     path("documents/upload/", kb.Upload.as_view()),
     path("services/import/", kb.ImportServices.as_view()),
+    path("services/imports/columns/", imports.ServiceImportColumns.as_view()),
     path("services/imports/preview/", imports.ServiceImportPreview.as_view()),
     path("services/imports/", imports.ServiceImportCollection.as_view()),
     path("services/imports/<uuid:import_id>/", imports.ServiceImportDetail.as_view()),

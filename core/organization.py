@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.conf import settings
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Case, Q, Value, When
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiExample, OpenApiParameter, OpenApiTypes
 from rest_framework import serializers
@@ -447,7 +447,18 @@ def revoke_member(ctx, member, *, remove=False, replacement=None):
             raise NotFound()
     now = timezone.now()
     m.Lead.objects.filter(company=ctx.company, assignee_id=member.user_id).update(assignee_id=replacement)
-    m.Conversation.objects.filter(company=ctx.company, assignee_id=member.user_id).update(assignee_id=replacement, state="ai")
+    # Revoking membership is not a reopen action. Release the current
+    # assignment on archived conversations, retaining their close history.
+    # Only live work may move to a replacement. Decide against the current
+    # state in one UPDATE, not two passes racing with a normal Inbox close.
+    transfer = None
+    if replacement:
+        user_id_field = m.Conversation._meta.get_field("assignee").target_field
+        transfer = Case(When(state="closed", then=None), default=Value(replacement, output_field=user_id_field))
+    m.Conversation.objects.filter(company=ctx.company, assignee_id=member.user_id).update(
+        assignee_id=transfer,
+        state=Case(When(state="closed", then=Value("closed")), default=Value("ai")),
+    )
     member.disabled_at = now
     if remove:
         member.removed_at = now
