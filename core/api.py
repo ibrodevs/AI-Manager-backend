@@ -1288,11 +1288,16 @@ class ReadinessView(APIView):
             checks["cache"] = "ok" if cache.get(key) == "ok" else "unavailable"
         except Exception:
             checks["cache"] = "unavailable"
+        from .release_identity import release_identity
+        commit, release_check = release_identity()
+        if release_check is not None:
+            checks["releaseIdentity"] = release_check
         ready = all(value == "ok" for value in checks.values())
         return Response(
             {
                 "status": "ready" if ready else "degraded",
                 "checks": checks,
+                "backendCommit": commit,
                 "audioStorageEnabled": settings.AUDIO_STORAGE_ENABLED,
                 "providersConfigured": False,
             },

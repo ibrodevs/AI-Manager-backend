@@ -33,6 +33,7 @@ urlpatterns = [
     path("api/v1/auth/session/", api.SessionView.as_view()),
     path("api/v1/auth/sessions/", api.SessionsView.as_view()),
     path("api/v1/ai-gateway/", include("core.gateway6.urls")),
+    path("api/v1/demonstration/", include("core.demonstration.urls")),
     path("api/v1/assistant/turns/", api.AssistantTurnView.as_view()),
     path("api/v1/voice/route/", voice_views.VoiceRouteView.as_view()),
     path("api/v1/voice/calls/<uuid:call_id>/turns/", voice_views.VoiceCallTurnView.as_view()),

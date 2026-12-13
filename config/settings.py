@@ -119,7 +119,7 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "ALL-менеджер API",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
-    "ENUM_NAME_OVERRIDES": {"InternalDepartmentEnum": "core.platform_access.DEPARTMENTS", "NotificationAudienceRoleEnum": "core.communications.notifications.ROLES", "BusinessAssistantLanguageEnum": "core.business_onboarding.LANGUAGES", "NotificationChannelEnum": "core.communications.notifications.CHANNELS", "NotificationEventEnum": "core.communications.notifications.EVENTS", "PhoneLifecycleEventEnum": "core.communications.phone.OUTCOME"},
+    "ENUM_NAME_OVERRIDES": {"InternalDepartmentEnum": "core.platform_access.DEPARTMENTS", "NotificationAudienceRoleEnum": "core.communications.notifications.ROLES", "BusinessAssistantLanguageEnum": "core.business_onboarding.LANGUAGES", "NotificationChannelEnum": "core.communications.notifications.CHANNELS", "NotificationEventEnum": "core.communications.notifications.EVENTS", "PhoneLifecycleEventEnum": "core.communications.phone.OUTCOME", "DemoActionEnum": "core.demonstration.services.ACTIONS", "DemoRoleEnum": "core.demonstration.templates.ROLES", "DemoModeEnum": ["template", "your_business"], "DemoReviewModeEnum": ["your_business"], "RoleEnum": ["admin", "staff", "accountant"]},
     "POSTPROCESSING_HOOKS": [
         "drf_spectacular.hooks.postprocess_schema_enums",
         "core.schema.document_error_envelope",
@@ -245,3 +245,9 @@ COMMUNICATIONS_OUTBOUND_ENABLED = os.environ.get("COMMUNICATIONS_OUTBOUND_ENABLE
 
 # Dedicated isolated, deny-by-default, provider-free gateway. No transport credentials.
 GATEWAY6_SYNTHETIC_ENABLED = os.environ.get("GATEWAY6_SYNTHETIC_ENABLED") == "1"
+
+# Provider-free Stage 7 demonstration. Synthetic-only is the safe default for any public staging.
+DEMONSTRATION_ENABLED = os.getenv("DEMONSTRATION_ENABLED", "0") == "1"
+DEMONSTRATION_SYNTHETIC_ONLY = os.getenv("DEMONSTRATION_SYNTHETIC_ONLY", "1") == "1"
+DEMONSTRATION_TTL_MINUTES = min(30, max(5, int(os.getenv("DEMONSTRATION_TTL_MINUTES", "20"))))
+DEMONSTRATION_HOURLY_LIMIT = min(200, max(1, int(os.getenv("DEMONSTRATION_HOURLY_LIMIT", "60"))))

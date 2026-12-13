@@ -16,6 +16,13 @@ with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as env:
         print('::add-mask::'+passwd)
         print('E2E_S6_OWNER_PASSWORD='+passwd,file=env)
         print('E2E_S6_OWNER_EMAIL=s6.gateway.owner@example.invalid',file=env)
+    if os.getenv("STAGE7_DEMO_FIXTURE_ONLY") == "1":
+        for kind in ("ADMIN", "OWNER"):
+            pwd = secrets.token_urlsafe(32)
+            print("::add-mask::" + pwd)
+            print(f"E2E_S7_DEMO_{kind}_PASSWORD={pwd}", file=env)
+            print(f"E2E_S7_DEMO_{kind}_EMAIL=s7.demo.{kind.lower()}@example.invalid", file=env)
+        extra += ("S7_DEMO_ADMIN", "S7_DEMO_OWNER")
     for role in extra+("S3_KNOWLEDGE","S3_ONBOARDING","S4_PHONE","S4_SYNC","S4_CHANNELS","S4_WIDGET","S4_NOTIFICATIONS"):
         value=base64.b32encode(secrets.token_bytes(20)).decode()
         print("::add-mask::"+value)

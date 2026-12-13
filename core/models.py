@@ -750,3 +750,5 @@ from .platform5.support_models import SupportIndex, SupportTicket, SupportReply,
 from .platform5.marketing_models import PublicRequest  # noqa: E402,F401
 from .gateway6.event_models import GatewayEvent  # noqa: E402,F401
 from .gateway6.models import GatewayTenantPolicy, GatewayConsent, GatewaySession, GatewayCall, GatewayAudit  # noqa: E402,F401
+
+from .demonstration.models import DemoQuota, DemoSession, DemoTemplate, DemoTransfer  # noqa: E402,F401
