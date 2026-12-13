@@ -1,13 +1,18 @@
+import base64
 import hashlib
 import io
+import json
 import wave
-from datetime import timedelta
+from datetime import datetime, timedelta
+from uuid import UUID
 
+from cryptography.fernet import Fernet, InvalidToken
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
@@ -21,7 +26,7 @@ from core import models as m, services as s
 from core.api import context
 from core.organization import StrictSerializer
 from core.pagination import CorePagination
-from core.serializers import serialize
+from core.serializers import serialize, serializer_for
 from . import phone
 from .models_phone import PhoneCallback, PhoneLeg, PhoneMedia, PhoneNote, PhonePolicy
 
@@ -109,7 +114,7 @@ def by_id(ctx, pk, *, lock=False):
     return get_object_or_404(qs, pk=pk)
 
 
-def journal_row(call):
+def journal_row(call, *, serialized=None):
     leg=getattr(call,"phoneleg",None)
     if call.transferred: disposition="transferred"
     elif call.state=="failed": disposition="failed"
@@ -117,7 +122,9 @@ def journal_row(call):
     elif call.state=="ended" or call.ended_at: disposition="completed"
     elif leg: disposition="ongoing"
     else: disposition="unknown"
-    return {**serialize(call), "direction": leg.direction if leg else "unknown",
+    if serialized is None:
+        serialized = serialize(call)
+    return {**serialized, "direction": leg.direction if leg else "unknown",
             "disposition": disposition, "channelSource": leg.source if leg else "legacy",
             "pool": leg.pool if leg else "unknown",
             "branchId": str(call.number.branch_id) if call.number_id and call.number.branch_id else None,
@@ -280,15 +287,92 @@ class CallbackView(APIView):
         return Response({"state":task.state,"leadId":str(task.lead_id) if task.lead_id else None})
 
 
+EXPORT_LIMIT = 1000
+EXPORT_CURSOR_TTL = 30 * 60
+
+
+class PhoneExportFilters(CallFilters):
+    paged = serializers.ChoiceField(choices=("1",), required=False,
+        help_text="Set to 1 on each page for count, hasMore and nextCursor. Journal limit/offset do not apply.")
+    cursor = serializers.RegexField(r"^[A-Za-z0-9_-]+={0,2}$", max_length=512, required=False,
+        help_text="Opaque continuation valid for 30 minutes. Requires paged=1 and the same applied filters.")
+
+
+class PhoneExportResponse(serializers.Serializer):
+    records = serializers.ListField(child=serializers.DictField(), max_length=EXPORT_LIMIT)
+    maxRecords = serializers.IntegerField(min_value=EXPORT_LIMIT, max_value=EXPORT_LIMIT)
+    count = serializers.IntegerField(min_value=0, max_value=EXPORT_LIMIT, required=False,
+        help_text="Records in this page, not the total; only with paged=1.")
+    hasMore = serializers.BooleanField(required=False)
+    nextCursor = serializers.CharField(max_length=512, allow_null=True, required=False)
+
+
+def _export_cipher(ctx, filters):
+    # Search terms can include names/numbers. Use them only to bind the authentication
+    # key, not as token data. The encrypted, signed token holds just the ordering pair.
+    applied = {k: str(v) for k, v in filters.items() if k not in ("limit", "offset") and v != ""}
+    scope = json.dumps([str(ctx.company.pk), str(ctx.member.pk), str(ctx.user.pk), applied], sort_keys=True)
+    key = salted_hmac("core.phone.export.cursor.v1", scope, algorithm="sha256").digest()
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def _continue_export(rows, cipher, cursor):
+    try:
+        raw = cipher.decrypt(cursor.encode("ascii"), ttl=EXPORT_CURSOR_TTL)
+        stamp, identifier = raw.decode("ascii").split("|")
+        at, pk = datetime.fromisoformat(stamp), UUID(identifier)
+        if not timezone.is_aware(at):
+            raise ValueError
+    except (InvalidToken, ValueError) as exc:
+        raise ValidationError({"cursor": "Продолжение недоступно. Начните экспорт заново."}) from exc
+    return rows.filter(Q(started_at__lt=at) | Q(started_at=at, pk__lt=pk))
+
+
+def _export_records(ctx, page):
+    if not page:
+        return []
+    leads = {}
+    # Same company, source, IDs and default iteration order as the per-call serializer.
+    links = m.Lead.objects.filter(company=ctx.company, source="call", source_id__in=[c.pk for c in page])
+    for call_id, lead_id in links.values_list("source_id", "id").iterator():
+        leads.setdefault(call_id, []).append(str(lead_id))
+    data = serializer_for(m.Call)(page, many=True, context={"phone_export_lead_ids": leads}).data
+    return [journal_row(call, serialized=row) for call, row in zip(page, data, strict=True)]
+
+
 class Export(APIView):
-    @extend_schema(parameters=[CallFilters],responses=OpenApiTypes.OBJECT)
-    def get(self,request):
-        ctx=operator_ctx(request)
-        s.demand(ctx,"owner")
-        rows=search_rows(ctx,checked(CallFilters,request.query_params.dict()))[:1000]
-        s.audit(ctx,"phone.export",ctx.company.pk)
-        return Response({"records":[journal_row(c) for c in rows],"maxRecords":1000},
-            headers={"Content-Disposition":"attachment; filename=phone-journal.json","Cache-Control":"private, no-store"})
+    @extend_schema(parameters=[PhoneExportFilters], responses={
+        200: PhoneExportResponse, 400: OpenApiTypes.OBJECT, 403: OpenApiTypes.OBJECT,
+    })
+    def get(self, request):
+        ctx = operator_ctx(request)
+        s.demand(ctx, "owner")
+        data = checked(PhoneExportFilters, request.query_params.dict())
+        paged = data.pop("paged", None) == "1"
+        cursor = data.pop("cursor", None)
+        if cursor and not paged:
+            raise ValidationError({"cursor": "Для продолжения укажите paged=1."})
+        rows = search_rows(ctx, data)
+        if paged:
+            cipher = _export_cipher(ctx, data)
+            if cursor:
+                rows = _continue_export(rows, cipher, cursor)
+        # A bounded lookahead avoids COUNT(*) and offsets. Only the page is serialized.
+        selected = list(rows[:EXPORT_LIMIT + int(paged)])
+        page = selected[:EXPORT_LIMIT]
+        body = {"records": _export_records(ctx, page), "maxRecords": EXPORT_LIMIT}
+        if paged:
+            more = len(selected) > EXPORT_LIMIT
+            token = None
+            if more:
+                last = page[-1]
+                anchor = f"{last.started_at.isoformat()}|{last.pk}"
+                token = cipher.encrypt(anchor.encode("ascii")).decode("ascii")
+            body.update(count=len(page), hasMore=more, nextCursor=token)
+        s.audit(ctx, "phone.export", ctx.company.pk, after={"count": len(page), "continuation": bool(cursor)})
+        return Response(body, headers={
+            "Content-Disposition": "attachment; filename=phone-journal.json", "Cache-Control": "private, no-store",
+        })
 
 
 class Policies(APIView):

@@ -73,10 +73,12 @@ class DomainSerializer(serializers.ModelSerializer):
                 telegramLinked=False,
             )
         if isinstance(obj, m.Call):
+            # Only the bounded owner export supplies this server-side, tenant-scoped map.
+            export_leads = self.context.get("phone_export_lead_ids")
             out.update(
                 isNewCaller=False,
                 numberId=str(obj.number_id or ""),
-                leadIds=[
+                leadIds=export_leads.get(obj.pk, []) if export_leads is not None else [
                     str(x)
                     for x in m.Lead.objects.filter(
                         company=obj.company, source="call", source_id=obj.pk

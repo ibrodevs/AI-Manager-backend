@@ -4944,6 +4944,15 @@ paths:
           type: string
           format: uuid
       - in: query
+        name: cursor
+        schema:
+          type: string
+          maxLength: 512
+          pattern: ^[A-Za-z0-9_-]+={0,2}$
+          minLength: 1
+        description: Opaque continuation valid for 30 minutes. Requires paged=1 and
+          the same applied filters.
+      - in: query
         name: direction
         schema:
           enum:
@@ -4988,6 +4997,17 @@ paths:
           maximum: 100000
           minimum: 0
       - in: query
+        name: paged
+        schema:
+          enum:
+          - '1'
+          type: string
+          minLength: 1
+        description: |-
+          Set to 1 on each page for count, hasMore and nextCursor. Journal limit/offset do not apply.
+
+          * `1` - 1
+      - in: query
         name: search
         schema:
           type: string
@@ -4998,6 +5018,19 @@ paths:
       - BearerAuth: []
       responses:
         '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneExportResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '403':
           content:
             application/json:
               schema:
@@ -15149,6 +15182,33 @@ components:
         ratingReason:
           type: string
           maxLength: 200
+    PhoneExportResponse:
+      type: object
+      properties:
+        records:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          maxItems: 1000
+        maxRecords:
+          type: integer
+          maximum: 1000
+          minimum: 1000
+        count:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          description: Records in this page, not the total; only with paged=1.
+        hasMore:
+          type: boolean
+        nextCursor:
+          type: string
+          nullable: true
+          maxLength: 512
+      required:
+      - maxRecords
+      - records
     PhoneLifecycleEventEnum:
       enum:
       - answered
