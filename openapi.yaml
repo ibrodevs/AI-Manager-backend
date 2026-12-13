@@ -8286,6 +8286,83 @@ paths:
               schema:
                 $ref: '#/components/schemas/PlatformControlMeResponse'
           description: ''
+  /api/v1/platform-management/control/settings/:
+    get:
+      operationId: platform_console_settings
+      tags:
+      - Internal control
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlSettingsResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+    patch:
+      operationId: platform_console_settings_change
+      description: Requires all four presentation values, current version, reason
+        and recent owner MFA.
+      tags:
+      - Internal control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeConsoleSettings'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformControlSettingsResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
   /api/v1/platform-management/incidents/:
     get:
       operationId: platform_incidents_list
@@ -11022,6 +11099,34 @@ components:
           format: uuid
       required:
       - challengeId
+    ChangeConsoleSettings:
+      type: object
+      properties:
+        incidentPreviewEnabled:
+          type: boolean
+        incidentPreviewAudience:
+          $ref: '#/components/schemas/IncidentPreviewAudienceEnum'
+        incidentPreviewLimit:
+          type: integer
+          maximum: 5
+          minimum: 1
+        incidentOrder:
+          $ref: '#/components/schemas/IncidentOrderEnum'
+        version:
+          type: integer
+          maximum: 2147483646
+          minimum: 0
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+      required:
+      - incidentOrder
+      - incidentPreviewAudience
+      - incidentPreviewEnabled
+      - incidentPreviewLimit
+      - reason
+      - version
     ChangeIncident:
       type: object
       properties:
@@ -11357,6 +11462,36 @@ components:
         * `whatsapp` - whatsapp
         * `instagram` - instagram
         * `email` - email
+    ConsoleSettingsResult:
+      type: object
+      properties:
+        incidentPreviewEnabled:
+          type: boolean
+        incidentPreviewAudience:
+          $ref: '#/components/schemas/IncidentPreviewAudienceEnum'
+        incidentPreviewLimit:
+          type: integer
+          maximum: 5
+          minimum: 1
+        incidentOrder:
+          $ref: '#/components/schemas/IncidentOrderEnum'
+        version:
+          type: integer
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        canManage:
+          type: boolean
+          readOnly: true
+      required:
+      - canManage
+      - incidentOrder
+      - incidentPreviewAudience
+      - incidentPreviewEnabled
+      - incidentPreviewLimit
+      - updatedAt
+      - version
     Contact:
       type: object
       description: Camel case contract shared with Next.js; JSON payload keys stay
@@ -12695,6 +12830,22 @@ components:
             format: uri
       required:
       - idempotencyKey
+    IncidentOrderEnum:
+      enum:
+      - newest
+      - active_first
+      type: string
+      description: |-
+        * `newest` - newest
+        * `active_first` - active_first
+    IncidentPreviewAudienceEnum:
+      enum:
+      - owners
+      - operators
+      type: string
+      description: |-
+        * `owners` - owners
+        * `operators` - operators
     IncidentResult:
       type: object
       properties:
@@ -15086,6 +15237,10 @@ components:
           type: integer
         incidentCounters:
           $ref: '#/components/schemas/ControlIncidentCounters'
+        incidentPreview:
+          type: array
+          items:
+            $ref: '#/components/schemas/IncidentResult'
         supportCount:
           type: integer
         workers:
@@ -15278,6 +15433,13 @@ components:
       properties:
         result:
           $ref: '#/components/schemas/PlatformControlDepartmentChange'
+      required:
+      - result
+    PlatformControlSettingsResponse:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/ConsoleSettingsResult'
       required:
       - result
     PlatformMeOutput:

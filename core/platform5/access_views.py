@@ -14,7 +14,7 @@ from core.communications.models_delivery import CommunicationsWorkerHeartbeat, D
 from core.platform_access import DEPARTMENTS, platform_roles, set_departments
 from .access import (CAPABILITIES, OWNER, _setting, audit_internal, company_directory,
                      company_scope, require_internal)
-from .access_models import PlatformIncident, PlatformOperationAudit
+from .access_models import PlatformConsoleRevision, PlatformIncident, PlatformOperationAudit
 
 STATUSES = ("onboarding", "moderation", "active", "suspended", "closed")
 
@@ -53,6 +53,18 @@ class ControlWorkerOutput(serializers.Serializer):
     checked_at = serializers.DateTimeField()
     failed_count = serializers.IntegerField()
     processed_count = serializers.IntegerField()
+
+
+class IncidentResult(serializers.Serializer):
+    id = serializers.UUIDField()
+    signalKey = serializers.CharField(source="signal_key")
+    component = serializers.ChoiceField(choices=PlatformIncident.COMPONENTS)
+    severity = serializers.ChoiceField(choices=PlatformIncident.SEVERITIES)
+    status = serializers.ChoiceField(choices=PlatformIncident.STATUSES)
+    version = serializers.IntegerField()
+    createdAt = serializers.DateTimeField(source="created_at")
+    updatedAt = serializers.DateTimeField(source="updated_at")
+    resolvedAt = serializers.DateTimeField(source="resolved_at", allow_null=True)
 
 
 class ControlIncidentCounters(serializers.Serializer):
@@ -102,6 +114,7 @@ SCHEMAS = {
         companyCount=serializers.IntegerField(required=False), accountCount=serializers.IntegerField(required=False),
         activeAccountCount=serializers.IntegerField(required=False),
         incidentCounters=ControlIncidentCounters(required=False),
+        incidentPreview=IncidentResult(many=True, required=False),
         supportCount=serializers.IntegerField(required=False), workers=ControlWorkerOutput(many=True, required=False))),
     "companies": result_schema("Companies", nested_schema("CompanyPage", items=ControlCompanyOutput(many=True),
                                                   nextOffset=serializers.IntegerField(allow_null=True))),
@@ -245,6 +258,12 @@ class InternalDashboard(APIView):
                 result["supportCount"] = support.objects.count()
         if roles & CAPABILITIES["incidents.inspect"]:
             result["incidentCounters"] = PlatformIncident.counters()
+            # A rollout can only narrow an existing read permission. The
+            # registry and its counters never depend on this optional preview.
+            prefs = PlatformConsoleRevision.current()
+            if prefs.incident_preview_enabled and (OWNER in roles or prefs.incident_preview_audience == "operators"):
+                recent = PlatformIncident.objects.exclude(status="resolved").order_by("-created_at", "-id")
+                result["incidentPreview"] = IncidentResult(recent[:prefs.incident_preview_limit], many=True).data
         if roles & CAPABILITIES["control.errors"]:
             # Aggregate operational facts only; no tickets, provider payloads or tracebacks.
             result["workers"] = list(CommunicationsWorkerHeartbeat.objects.order_by("name")

@@ -8,10 +8,12 @@ PRE-28.1-010 и PRE-28.4-011: внутренний реестр вручную �
 
 ## Контракт
 
+Отдельные [настройки отображения](PM_PLATFORM_CONTROLS.md) меняют предварительный просмотр и порядок списка, но не права и не счётчики.
+
 Префикс `/api/v1/platform-management/`. Успешный ответ: `{"result": …}`, заголовок `Cache-Control: private, no-store`. Точные схемы в [OpenAPI](../openapi.yaml).
 
 - `GET control/dashboard/` возвращает допущенным ролям `incidentCounters`: `open`, `inProgress`, `resolved`, `total`. У остальных ролей ключ отсутствует.
-- `GET incidents/`: необязательные фильтры `status`, `severity`, `component`, пагинация `limit` (1–50, по умолчанию 25) и `offset` (с нуля). `items` отсортированы от новых к старым, `total` и `nextOffset` относятся к фильтрам, `counters` всегда отражают весь реестр, `canManage` показывает право записи.
+- `GET incidents/`: необязательные фильтры `status`, `severity`, `component`, пагинация `limit` (1–50, по умолчанию 25) и `offset` (с нуля). По умолчанию `items` отсортированы от новых к старым, `total` и `nextOffset` относятся к фильтрам, `counters` всегда отражают весь реестр, `canManage` показывает право записи.
 - `POST incidents/`, например `{"signalKey":"INC-12345","component":"worker","severity":"high","reason":"OPS-9876"}`. Номер: INC- или OPS- и 4–12 цифр. Компонент: web/api/database/worker/integrations. Уровень: low/medium/high/critical. Основание: 8–150 знаков по принятой внутренней процедуре. Новая запись: 201, `incident` со статусом `open`, версией 1 и `replayed:false` рядом с объектом. Точное повторение, включая основание, возвращает 200 с текущим состоянием и `replayed:true`, даже после закрытия. Иное содержание под тем же номером даёт 409 без изменения записи и без нового события аудита.
 - `PATCH incidents/{id}/`: `{"status":"in_progress","version":1,"reason":"OPS-9877"}`, затем для закрытия `{"status":"resolved","version":2,"reason":"OPS-9878"}`. 200 возвращает обновлённый объект, при закрытии выставляется `resolvedAt`. Пропуск шага, устаревшая версия или попытка повторного закрытия дают 409 `incident_conflict`. Обновите список, сравните состояние и только потом подтверждайте новое действие.
 

@@ -65,3 +65,34 @@ class PlatformIncident(models.Model):
                 name="platform_incident_lifecycle",
             ),
         ]
+
+
+class PlatformConsoleRevision(models.Model):
+    """History of a closed set of presentation controls, never arbitrary settings."""
+
+    AUDIENCES = ("owners", "operators")
+    ORDERS = ("newest", "active_first")
+
+    version = models.PositiveIntegerField(primary_key=True)
+    incident_preview_enabled = models.BooleanField(default=False)
+    incident_preview_audience = models.CharField(max_length=12, default="owners")
+    incident_preview_limit = models.PositiveSmallIntegerField(default=3)
+    incident_order = models.CharField(max_length=16, default="newest")
+    updated_at = models.DateTimeField(auto_now_add=True)
+
+    @classmethod
+    def current(cls):
+        # Version zero is a read-only baseline, not a write performed by GET.
+        return cls.objects.order_by("-version").first() or cls(version=0)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(version__gte=1, incident_preview_limit__range=(1, 5))
+                    & models.Q(incident_preview_audience__in=("owners", "operators"))
+                    & models.Q(incident_order__in=("newest", "active_first"))
+                ),
+                name="console_revision_allowed",
+            ),
+        ]

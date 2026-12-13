@@ -1,5 +1,6 @@
 """Manual platform incidents. No tenant scope, external publisher, or outbound alerts."""
 from django.db import transaction
+from django.db.models import Case, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -9,8 +10,9 @@ from rest_framework.views import APIView
 
 from core.organization import StrictSerializer
 from .access import CAPABILITIES, audit_internal, require_internal
-from .access_models import PlatformIncident, PlatformOperationAudit
-from .access_views import ControlIncidentCounters, nested_schema, output, parsed, result_schema
+from .access_models import PlatformConsoleRevision, PlatformIncident, PlatformOperationAudit
+from .access_views import (ControlIncidentCounters, IncidentResult, nested_schema,
+                           output, parsed, result_schema)
 
 
 class IncidentConflict(APIException):
@@ -38,18 +40,6 @@ class ChangeIncident(StrictSerializer):
     status = serializers.ChoiceField(choices=("in_progress", "resolved"))
     version = serializers.IntegerField(min_value=1, max_value=3)
     reason = serializers.CharField(min_length=8, max_length=150)
-
-
-class IncidentResult(serializers.Serializer):
-    id = serializers.UUIDField()
-    signalKey = serializers.CharField(source="signal_key")
-    component = serializers.ChoiceField(choices=PlatformIncident.COMPONENTS)
-    severity = serializers.ChoiceField(choices=PlatformIncident.SEVERITIES)
-    status = serializers.ChoiceField(choices=PlatformIncident.STATUSES)
-    version = serializers.IntegerField()
-    createdAt = serializers.DateTimeField(source="created_at")
-    updatedAt = serializers.DateTimeField(source="updated_at")
-    resolvedAt = serializers.DateTimeField(source="resolved_at", allow_null=True)
 
 
 PAGE = result_schema("Incidents", nested_schema(
@@ -86,7 +76,10 @@ class IncidentCollection(APIView):
         offset, limit = values.pop("offset"), values.pop("limit")
         stats = PlatformIncident.counters(filters=values)
         total = stats.pop("matched")
-        items = PlatformIncident.objects.filter(**values).order_by("-created_at", "-id")[offset:offset + limit]
+        order = ["-created_at", "-id"]
+        if PlatformConsoleRevision.current().incident_order == "active_first":
+            order.insert(0, Case(When(status="resolved", then=1), default=0))
+        items = PlatformIncident.objects.filter(**values).order_by(*order)[offset:offset + limit]
         return output({
             "items": IncidentResult(items, many=True).data, "total": total, "counters": stats,
             "nextOffset": offset + limit if offset + limit < total else None,

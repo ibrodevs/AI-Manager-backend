@@ -1,9 +1,11 @@
 from django.urls import path
 
 from . import access_views as v
+from .console_settings import ConsoleSettings
 
 urlpatterns = [
     path("control/me/", v.InternalMe.as_view()),
+    path("control/settings/", ConsoleSettings.as_view()),
     path("control/dashboard/", v.InternalDashboard.as_view()),
     path("control/companies/", v.InternalCompanies.as_view()),
     path("control/companies/<uuid:company_id>/", v.InternalCompany.as_view()),
