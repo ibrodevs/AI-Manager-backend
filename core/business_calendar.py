@@ -33,6 +33,12 @@ class SlotUnavailable(APIException):
     default_detail = "Слот уже занят. Выберите другое время."
 
 
+class BookingChanged(APIException):
+    status_code = 409
+    default_code = "booking_changed"
+    default_detail = "Запись изменилась. Обновите календарь и проверьте её ещё раз."
+
+
 def activate(request):
     from .api import context
     ctx = context(request)
@@ -341,8 +347,33 @@ class ResourceInput(StrictSerializer):
     staffId = serializers.UUIDField(required=False)
 
 
+class BookingInstant(serializers.DateTimeField):
+    def enforce_timezone(self, value):
+        if timezone.is_naive(value):
+            raise ValidationError("Укажите время ISO 8601 с часовым поясом.")
+        return super().enforce_timezone(value)
+
+
+class ExpectedBooking(StrictSerializer):
+    """The reviewed slot and links, not a copy of the customer or appointment notes."""
+    status = serializers.ChoiceField(choices=m.Appointment._meta.get_field("status").choices)
+    startsAt = BookingInstant(source="starts_at", default_timezone=UTC)
+    endsAt = BookingInstant(source="ends_at", default_timezone=UTC)
+    resourceId = serializers.UUIDField(source="resource_id")
+    serviceId = serializers.UUIDField(source="service_id", allow_null=True)
+    contactId = serializers.UUIDField(source="contact_id", allow_null=True)
+    leadId = serializers.UUIDField(source="lead_id", allow_null=True)
+
+
 class BookingState(StrictSerializer):
     status = serializers.ChoiceField(choices=["booked", "cancelled", "done", "no_show"])
+    expected = ExpectedBooking(required=False)
+
+    def validate(self, attrs):
+        # DRF's HTML parser can skip a scalar submitted for an optional nested object.
+        if "expected" in self.initial_data and "expected" not in attrs:
+            raise ValidationError({"expected": "Передайте снимок записи в формате JSON."})
+        return attrs
 
 
 class ExceptionInput(StrictSerializer):
@@ -454,9 +485,12 @@ def store_booking(ctx, data, pk=None):
 
 
 @transaction.atomic
-def set_status(ctx, pk, state):
+def set_status(ctx, pk, state, *, expected=None):
     ctx.company = lock_company(ctx)
     booking = booking_row(ctx, pk, lock=True)
+    # Same lock order as store_booking. A stale decision must not trigger a save or trace.
+    if expected is not None and s.changed_fields(booking, expected):
+        raise BookingChanged()
     transition_rules(ctx, booking, action="cancel" if state == "cancelled" else state)
     if booking.status == "blocked" and state != "cancelled":
         raise ValidationError("Блокировку можно только снять.")
@@ -596,11 +630,18 @@ class CalendarBooking(APIView):
 
 
 class CalendarBookingStatus(APIView):
-    @extend_schema(request=BookingState, responses=OpenApiTypes.OBJECT)
+    @extend_schema(
+        request=BookingState,
+        description="Send the reviewed booking's seven expected fields in JSON. Timestamps must include "
+                    "an offset. On 409 booking_changed, refresh and request a new decision. "
+                    "Omitting expected performs the legacy status-only operation.",
+        responses={200: OpenApiTypes.OBJECT, 400: {"$ref": "#/components/schemas/CoreApiError"},
+                   409: {"$ref": "#/components/schemas/CoreApiError"}},
+    )
     def post(self, request, pk):
         ctx = activate(request)
         data = checked(BookingState, request.data)
-        return Response(serialize(set_status(ctx, pk, data["status"])))
+        return Response(serialize(set_status(ctx, pk, data["status"], expected=data.get("expected"))))
 
 
 class CalendarHistory(APIView):

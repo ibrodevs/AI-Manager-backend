@@ -276,3 +276,93 @@ class BusinessCalendarTests(TestCase):
         self.assertNotIn("11:00", self.times(self.query()))
         entry = self.make()
         self.assertEqual(entry.status_code, 201, entry.data)
+
+    @staticmethod
+    def expected(booking):
+        return {k: booking[k] for k in ("status", "startsAt", "endsAt", "resourceId",
+                                        "serviceId", "contactId", "leadId")}
+
+    def test_status_is_for_the_slot_the_operator_reviewed(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        for target in (self.branch, self.staff):
+            target.hours = {self.active_day: [{"start": "08:00", "end": "18:00"}]}
+            target.save(update_fields=["hours"])
+        _, second = self.login(self.company, "admin")
+        first = self.make(self.start(8))
+        self.assertEqual(first.status_code, 201)
+        url = BASE + f"bookings/{first.data['id']}/"
+        shown = self.client.get(BASE + "bookings/", {"date": self.date}).json()["bookings"][0]
+        self.assertEqual(self.expected(first.json()), self.expected(shown))
+        self.assertEqual(self.expected(second.get(url).json()), self.expected(shown))
+        moved = second.patch(url, {"startsAt": self.start(17, 15).isoformat()}, format="json")
+        self.assertEqual(moved.status_code, 200)
+        self.assertEqual(moved.data["status"], "held")
+        request = {"status": "booked", "expected": self.expected(shown)}
+        with CaptureQueriesContext(connection) as queries:
+            stale = self.client.post(url + "status/", request, format="json")
+        self.assertEqual(stale.status_code, 409, stale.data)
+        self.assertEqual(stale.json(), {"code": "booking_changed",
+            "detail": "Запись изменилась. Обновите календарь и проверьте её ещё раз."})
+        statements = [q["sql"].lstrip() for q in queries]
+        self.assertFalse(any(sql.startswith(("UPDATE ", "INSERT ", "DELETE ")) for sql in statements))
+        if connection.vendor == "postgresql":
+            locks = [sql for sql in statements if "FOR UPDATE" in sql]
+            self.assertIn('FROM "core_company"', locks[0])
+            self.assertIn('FROM "core_appointment"', locks[1])
+        fresh = self.client.get(url).json()
+        self.assertEqual(self.expected(fresh), self.expected(moved.json()))
+        self.assertEqual(datetime.fromisoformat(fresh["startsAt"]), self.start(17, 15))
+        self.assertEqual([row["action"] for row in self.client.get(url + "history/").data["history"]],
+                         ["calendar.moved", "calendar.created"])
+        # Same instant with explicit offset and trailing fractional zeros is still the reviewed slot.
+        reviewed = self.expected(fresh)
+        reviewed["startsAt"] = self.start(17, 15).isoformat(timespec="milliseconds")
+        result = self.client.post(url + "status/", {"status": "booked", "expected": reviewed}, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["status"], "booked")
+        # A second operator still sees the old held state at the same time.
+        again = second.post(url + "status/", {"status": "cancelled", "expected": self.expected(moved.json())},
+                            format="json")
+        self.assertEqual((again.status_code, again.data["code"]), (409, "booking_changed"))
+        self.assertEqual(m.Appointment.objects.get(pk=fresh["id"]).status, "booked")
+        self.assertEqual(m.Audit.objects.filter(company=self.company, action="calendar.booked").count(), 1)
+        self.assertEqual(m.Notification.objects.filter(company=self.company, kind="calendar").count(), 1)
+
+    def test_status_observes_links_even_when_the_time_does_not_change(self):
+        _, second = self.login(self.company, "admin")
+        booking = self.make().json()
+        url = BASE + f"bookings/{booking['id']}/"
+        contact = m.Contact.objects.create(company=self.company, name="Synthetic correction")
+        lead = m.Lead.objects.create(company=self.company, number=97, contact=contact, title="Synthetic", type="other")
+        service = m.Service.objects.create(company=self.company, name="Other service", duration_min=45,
+                                           price_type="after_inspection", branch_ids=[str(self.branch.pk)])
+        for field, value in (("resourceId", self.second.pk), ("serviceId", service.pk),
+                             ("contactId", contact.pk), ("leadId", lead.pk)):
+            with self.subTest(field=field):
+                observed = self.expected(booking)
+                move = second.patch(url, {field: str(value)}, format="json")
+                self.assertEqual(move.status_code, 200, move.data)
+                booking = move.json()
+                self.assertEqual(self.expected(booking), {**observed, field: str(value)})
+                stale = self.client.post(url + "status/", {"status": "booked", "expected": observed}, format="json")
+                self.assertEqual((stale.status_code, stale.data["code"]), (409, "booking_changed"))
+        self.assertEqual(self.client.get(url).data["status"], "held")
+        ok = self.client.post(url + "status/", {"status": "booked", "expected": self.expected(booking)}, format="json")
+        self.assertEqual(ok.status_code, 200)
+
+    def test_incomplete_expected_never_becomes_an_unconditional_update(self):
+        booking = self.make().json()
+        url = BASE + f"bookings/{booking['id']}/status/"
+        expected = self.expected(booking)
+        invalid = [None, {}, {**expected, "startsAt": "2026-12-13T12:00:00"}, {**expected, "resourceId": None}]
+        invalid.extend({k: v for k, v in expected.items() if k != key} for key in expected)
+        for value in invalid:
+            result = self.client.post(url, {"status": "booked", "expected": value}, format="json")
+            self.assertEqual(result.status_code, 400, result.data)
+            self.assertIn("expected", result.data["fields"])
+        form = self.client.post(url, {"status": "booked", "expected": ""}, format="multipart")
+        self.assertEqual(form.status_code, 400, form.data)
+        self.assertEqual(m.Appointment.objects.get(pk=booking["id"]).status, "held")
+        self.assertEqual(self.client.post(url, {"status": "booked"}, format="json").status_code, 200)

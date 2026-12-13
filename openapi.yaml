@@ -2300,6 +2300,9 @@ paths:
   /api/v1/business/calendar/bookings/{id}/status/:
     post:
       operationId: api_v1_business_calendar_bookings_status_create
+      description: Send the reviewed booking's seven expected fields in JSON. Timestamps
+        must include an offset. On 409 booking_changed, refresh and request a new
+        decision. Omitting expected performs the legacy status-only operation.
       parameters:
       - in: path
         name: id
@@ -2330,6 +2333,18 @@ paths:
               schema:
                 type: object
                 additionalProperties: {}
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreApiError'
           description: ''
   /api/v1/business/calendar/exceptions/:
     get:
@@ -11191,6 +11206,8 @@ components:
       properties:
         status:
           $ref: '#/components/schemas/BookingStateStatusEnum'
+        expected:
+          $ref: '#/components/schemas/ExpectedBooking'
       required:
       - status
     BookingStateStatusEnum:
@@ -13144,6 +13161,58 @@ components:
       required:
       - date
       - windows
+    ExpectedBooking:
+      type: object
+      description: The reviewed slot and links, not a copy of the customer or appointment
+        notes.
+      properties:
+        status:
+          $ref: '#/components/schemas/ExpectedBookingStatusEnum'
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        resourceId:
+          type: string
+          format: uuid
+        serviceId:
+          type: string
+          format: uuid
+          nullable: true
+        contactId:
+          type: string
+          format: uuid
+          nullable: true
+        leadId:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - contactId
+      - endsAt
+      - leadId
+      - resourceId
+      - serviceId
+      - startsAt
+      - status
+    ExpectedBookingStatusEnum:
+      enum:
+      - held
+      - booked
+      - cancelled
+      - done
+      - no_show
+      - blocked
+      type: string
+      description: |-
+        * `held` - held
+        * `booked` - booked
+        * `cancelled` - cancelled
+        * `done` - done
+        * `no_show` - no_show
+        * `blocked` - blocked
     ExpectedFieldsEnum:
       enum:
       - company.name
