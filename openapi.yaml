@@ -7884,6 +7884,108 @@ paths:
                 type: string
                 format: binary
           description: ''
+  /api/v1/platform-management/analytics/exports/:
+    get:
+      operationId: analytics_jobs_list
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsJobListOutput'
+          description: ''
+    post:
+      operationId: analytics_jobs_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalyticsJobInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnalyticsJobInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnalyticsJobInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsJobOutput'
+          description: ''
+  /api/v1/platform-management/analytics/exports/{report_id}/:
+    get:
+      operationId: analytics_jobs_status
+      parameters:
+      - in: path
+        name: report_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsJobOutput'
+          description: ''
+    delete:
+      operationId: analytics_jobs_cancel
+      parameters:
+      - in: path
+        name: report_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/platform-management/analytics/exports/{report_id}/file/:
+    get:
+      operationId: analytics_jobs_download
+      parameters:
+      - in: path
+        name: report_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+          description: ''
   /api/v1/platform-management/control/accounts/:
     post:
       operationId: stage5_control_account_lookup
@@ -10326,6 +10428,92 @@ components:
       - employee
       - from
       - to
+    AnalyticsJobInput:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date
+        requestId:
+          type: string
+          format: uuid
+        fileType:
+          $ref: '#/components/schemas/FileTypeEnum'
+        to:
+          type: string
+          format: date
+        branch:
+          type: string
+          format: uuid
+          nullable: true
+        employee:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - fileType
+      - requestId
+    AnalyticsJobListOutput:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsJobOutput'
+      required:
+      - items
+    AnalyticsJobOutput:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/AnalyticsJobOutputStatusEnum'
+        fileType:
+          $ref: '#/components/schemas/FileTypeEnum'
+        filters:
+          $ref: '#/components/schemas/AnalyticsFiltersOutput'
+        timezone:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        size:
+          type: integer
+          maximum: 2097152
+          minimum: 0
+      required:
+      - completedAt
+      - createdAt
+      - expiresAt
+      - fileType
+      - filters
+      - id
+      - size
+      - status
+      - timezone
+    AnalyticsJobOutputStatusEnum:
+      enum:
+      - queued
+      - ready
+      - failed
+      - expired
+      - cancelled
+      type: string
+      description: |-
+        * `queued` - queued
+        * `ready` - ready
+        * `failed` - failed
+        * `expired` - expired
+        * `cancelled` - cancelled
     AnalyticsOptionOutput:
       type: object
       properties:
@@ -12529,6 +12717,14 @@ components:
           format: uri
       required:
       - file
+    FileTypeEnum:
+      enum:
+      - csv
+      - xlsx
+      type: string
+      description: |-
+        * `csv` - csv
+        * `xlsx` - xlsx
     GatewayAuditOutput:
       type: object
       properties:

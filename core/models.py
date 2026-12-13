@@ -744,6 +744,7 @@ from .communications import models_sync  # noqa: E402,F401
 
 # Stage 5 models are registered explicitly; domain APIs never expose generic CRUD.
 from .platform5.access_models import PlatformOperationAudit  # noqa: E402,F401
+from .platform5.analytics_models import AnalyticsReportJob  # noqa: E402,F401
 from .platform5.moderation_models import ModerationQueue, ModerationReviewEvent  # noqa: E402,F401
 from .platform5.plans_models import PlanDefinition, PlanVersion, CompanyPlanAccess, PlanAccessRevision  # noqa: E402,F401
 from .platform5.support_models import SupportIndex, SupportTicket, SupportReply, SupportFile, SupportHistory  # noqa: E402,F401
