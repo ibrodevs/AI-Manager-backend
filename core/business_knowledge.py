@@ -160,9 +160,11 @@ def configured_index(entries):
     ][:4000]
 
 
-def knowledge_snapshot(ctx):
+def knowledge_snapshot(ctx, *, draft_fields=None):
     rows = KnowledgeEntry.objects.filter(company=ctx.company, archived_at=None, deleted_at=None, status="ready", assistant_allowed=True).order_by("pk")[:MAX_ENTRIES]
-    periods=s.draft(ctx.company).fields.get(PROMOTION_WINDOWS,{})
+    if draft_fields is None:
+        draft_fields = s.draft(ctx.company).fields
+    periods = draft_fields.get(PROMOTION_WINDOWS, {})
     entries=[serialized_entry(obj,periods) for obj in rows
              if obj.kind!="promotion" or promo_period(periods.get(str(obj.pk)))]
 

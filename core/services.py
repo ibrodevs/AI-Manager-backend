@@ -206,26 +206,27 @@ def save(ctx, model, data, instance=None, readonly=(), *, changes=None, **save_k
     return s.save(company=ctx.company, **save_kwargs)
 
 
-def draft(company):
+def draft(company, *, read_only=False):
     with transaction.atomic():
         current = m.Questionnaire.objects.filter(company=company, status="draft").first()
         if current:
             return current
-        m.Company.objects.select_for_update().get(pk=company.pk)
-        current = m.Questionnaire.objects.filter(company=company, status="draft").first()
-        if current:
-            return current
+        if not read_only:
+            m.Company.objects.select_for_update().get(pk=company.pk)
+            current = m.Questionnaire.objects.filter(company=company, status="draft").first()
+            if current:
+                return current
         last = m.Questionnaire.objects.filter(company=company).order_by("-version").first()
-        return m.Questionnaire.objects.create(
-            company=company, status="draft", version=last.version + 1 if last else 1,
-            fields=last.fields.copy() if last else {},
-        )
+        # Dashboard reads need the same defaults without creating a draft or taking a write lock.
+        values = dict(company=company, status="draft", version=last.version + 1 if last else 1,
+                      fields=last.fields.copy() if last else {})
+        return m.Questionnaire(**values) if read_only else m.Questionnaire.objects.create(**values)
 
 
-def kb_state(ctx):
+def kb_state(ctx, *, read_only=False):
     from . import business_knowledge as kb
 
-    q = draft(ctx.company)
+    q = draft(ctx.company, read_only=read_only)
     tables = {
         key: serialize(model.objects.filter(company=ctx.company), True)
         for key, model in [

@@ -124,7 +124,7 @@ def latest_configuration(company):
     return AssistantConfigurationVersion.objects.filter(company=company).order_by("-version").first()
 
 
-def resolved_state(ctx, saved):
+def resolved_state(ctx, saved, *, summary=False):
     company = ctx.company
     assistant = latest_configuration(company)
     plan = saved.connection_plan if saved else {}
@@ -134,7 +134,6 @@ def resolved_state(ctx, saved):
     service_count = len(services)
     staff = m.Staff.objects.filter(company=company)
     team_count = m.Membership.objects.filter(company=company, disabled_at=None, role__in=["admin", "staff"]).count()
-    latest_review = m.Moderation.objects.filter(company=company).order_by("-created_at", "-pk").first()
     rows = [[] for _ in STEPS]
     def need(step, key, label, predicate):
         if not predicate:
@@ -177,7 +176,7 @@ def resolved_state(ctx, saved):
             and same_rows(snapshot.get("faq", []), faq)
             and same_rows(snapshot.get("staff", []), s.serialize(staff,True))
             and same_rows(snapshot.get("branches", []), s.serialize(m.Branch.objects.filter(company=company),True))
-            and snapshot.get("knowledge") == kb.knowledge_snapshot(ctx)
+            and snapshot.get("knowledge") == kb.knowledge_snapshot(ctx, draft_fields=fields if summary else None)
         ))
     need(9, "assistant", "Сохраните проверенную конфигурацию будущего ассистента", bool(assistant))
     if assistant and mode != "off":
@@ -194,9 +193,13 @@ def resolved_state(ctx, saved):
         need(11, "incomplete", "Заполните обязательные данные в отмеченных шагах", False)
     submitted = bool(saved and saved.submitted_at)
     need(12, "moderation", "Отправьте готовый профиль на ручную модерацию", submitted or company.status == "active")
+    progress = {"currentStep": saved.current_step if saved else 1,
+                "progress": (complete + int(not rows[10]) + int(not rows[11])) * 100 // 12}
+    if summary:
+        return progress
+    latest_review = m.Moderation.objects.filter(company=company).order_by("-created_at", "-pk").first()
     return {
-        "companyId": str(company.pk), "currentStep": saved.current_step if saved else 1,
-        "revision": saved.revision if saved else 0, "progress": (complete + int(not rows[10]) + int(not rows[11])) * 100 // 12,
+        "companyId": str(company.pk), "revision": saved.revision if saved else 0, **progress,
         "steps":[{"step":n, "title":title, "complete":not rows[n-1], "missing":rows[n-1]} for n,title in enumerate(STEPS, 1)],
         "company": {"name":company.name,"sphere":company.sphere,"timezone":company.timezone,"currency":company.currency,
                     "country":company.country,"contactEmail":company.contact_email,"contactPhone":company.contact_phone,
@@ -208,6 +211,22 @@ def resolved_state(ctx, saved):
               "submittedAt":saved.submitted_at} if latest_review and saved else None,
         "actualAiStatus":"not_connected",
     }
+
+
+def owner_overview(ctx):
+    """Project the existing owner's wizard and moderation state, not a second readiness policy."""
+    if ctx.member.role != "owner":
+        return {}
+    from .platform5.moderation import REASONS_LABEL, events
+
+    saved = BusinessOnboarding.objects.filter(company=ctx.company).first()
+    try:
+        onboarding = resolved_state(ctx, saved, summary=True)
+    except ValidationError:
+        # A knowledge snapshot over its validation limit is not 0% completion.
+        onboarding = None
+    state = events(ctx.company).values_list("state", flat=True).first() or "draft"
+    return {"onboarding": onboarding, "moderation": {"state": state, "stateLabel": REASONS_LABEL[state]}}
 
 
 class WizardView(APIView):

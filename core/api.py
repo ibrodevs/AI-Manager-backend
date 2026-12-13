@@ -335,7 +335,7 @@ def read(c, name, id=None, days=30):
             raise PermissionDenied()
         return []
     if name == "getSidebarStats":
-        q = s.kb_state(c) if c.member.role in ["owner", "admin"] else None
+        q = s.kb_state(c, read_only=True) if c.member.role in ["owner", "admin"] else None
         return dict(
             newUnassignedLeads=m.Lead.objects.filter(
                 company=c.company, status="new", assignee=None
@@ -413,13 +413,15 @@ def read(c, name, id=None, days=30):
     if name == "getAnalytics":
         return analytics(c, days)
     if name == "getOverview":
+        from .business_onboarding import owner_overview
+
         s.demand(c, "edit_ops")
         tz = ZoneInfo(c.company.timezone)
         today = timezone.now().astimezone(tz).date()
         yesterday = today - timedelta(days=1)
         calls = list(s.rows(c, m.Call))
         leads = list(s.rows(c, m.Lead))
-        q = s.kb_state(c) if c.member.role != "staff" else None
+        q = s.kb_state(c, read_only=True) if c.member.role != "staff" else None
         tc = [x for x in calls if x.started_at.astimezone(tz).date() == today]
         yc = [x for x in calls if x.started_at.astimezone(tz).date() == yesterday]
         hours = lambda xs: [
@@ -525,6 +527,7 @@ def read(c, name, id=None, days=30):
                 byStatus=bystatus,
             ),
             recent=[],
+            **owner_overview(c),
         )
     raise NotFound("Неизвестный запрос.")
 
@@ -537,7 +540,10 @@ class ReadView(APIView):
             days = max(1, min(90, int(request.query_params.get("days", 30))))
         except ValueError:
             raise ValidationError("Некорректный период.")
-        return Response(read(c, name, request.query_params.get("id"), days))
+        response = Response(read(c, name, request.query_params.get("id"), days))
+        if name == "getOverview":
+            response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class CommandInput(serializers.Serializer):
