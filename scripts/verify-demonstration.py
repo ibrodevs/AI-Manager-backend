@@ -81,9 +81,9 @@ def verify(api):
     code, token = public["session"]["accessCode"], public["token"]
     session_header = {"X-Demo-Token": token}
 
-    def action(name, *, expected=200, intent=None, **fields):
+    def action(name, *, expected=200, intent=None, headers=None, **fields):
         return call(base + "session/actions/", {"action": name, "requestId": intent or str(uuid4()), **fields},
-                    status=expected, headers=session_header, label=f"action {name} {expected}")
+                    status=expected, headers=headers or session_header, label=f"action {name} {expected}")
 
     call(base + "session/", headers=session_header)
     call(base + "session/", status=404)
@@ -122,6 +122,20 @@ def verify(api):
     insist(replay["status"] == "already_transferred", "completed transfer retry is idempotent")
     action("revoke")
     call(base + "transfer/preview/", {"code": code}, headers=owner, status=404)
+    # Keep a second, independent synthetic journey for the backup/restore witness.
+    # The first session remains revoked, and this one never prepares a shared link.
+    witness = call(base + "sessions/", {"role": "general", "mode": "template"}, status=201,
+                   label="independent template session started for restore witness")
+    witness_header = {"X-Demo-Token": witness["token"]}
+    witness_lead = action("create_lead", headers=witness_header)["session"]["lead"]
+    witness_booking = action("create_booking", headers=witness_header, slotId="demo-afternoon")["session"]["booking"]
+    action("finish", headers=witness_header)
+    retained = call(base + "session/", headers=witness_header)["session"]
+    insist(retained["id"] != public["session"]["id"] and retained["state"] == "finished"
+           and witness_lead and retained["lead"] == witness_lead
+           and witness_booking and retained["booking"] == witness_booking
+           and retained["resultLinkStatus"] == "not_requested" and not retained.get("accessCode"),
+           "independent finished restore witness retains lead and booking without link or consent")
     return {"acceptedChecks": len(checks), "checks": checks, "externalDelivery": False, "providers": []}
 
 
