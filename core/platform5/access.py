@@ -14,6 +14,7 @@ from .access_models import PlatformOperationAudit
 OWNER = "platform_owner"
 CAPABILITIES = {
     "plans.manage": {OWNER},
+    "policy_drafts.manage": {OWNER},
     "demonstration.manage": {OWNER},
     "demonstration.review": {OWNER},
     "plans.inspect": {OWNER, "finance"},

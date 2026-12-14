@@ -752,3 +752,5 @@ from .gateway6.event_models import GatewayEvent  # noqa: E402,F401
 from .gateway6.models import GatewayTenantPolicy, GatewayConsent, GatewaySession, GatewayCall, GatewayAudit  # noqa: E402,F401
 
 from .demonstration.models import DemoQuota, DemoSession, DemoTemplate, DemoTransfer  # noqa: E402,F401
+
+from .platform5.policy_drafts import PolicyDraft  # noqa: E402,F401

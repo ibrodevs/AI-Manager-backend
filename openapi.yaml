@@ -8588,6 +8588,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/PlanAccessOutput'
           description: ''
+  /api/v1/platform-management/policy-drafts/:
+    get:
+      operationId: api_v1_platform_management_policy_drafts_retrieve
+      tags:
+      - Policy drafts
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftOutput'
+          description: ''
+    post:
+      operationId: api_v1_platform_management_policy_drafts_create
+      tags:
+      - Policy drafts
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DraftInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DraftInput'
+        required: true
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftOutput'
+          description: ''
   /api/v1/platform-management/support/client/:
     get:
       operationId: stage5_support_client_list
@@ -11889,6 +11928,69 @@ components:
       description: |-
         * `inbound` - inbound
         * `outbound` - outbound
+    DraftInput:
+      type: object
+      properties:
+        expectedVersion:
+          type: integer
+          maximum: 2147483646
+          minimum: 0
+        reason:
+          type: string
+          maxLength: 150
+          minLength: 8
+        publicText:
+          type: string
+          maxLength: 20000
+        consentText:
+          type: string
+          maxLength: 20000
+        dataRetentionDays:
+          type: integer
+          maximum: 3650
+          minimum: 1
+          nullable: true
+        recordingRetentionDays:
+          type: integer
+          maximum: 3650
+          minimum: 1
+          nullable: true
+      required:
+      - consentText
+      - dataRetentionDays
+      - expectedVersion
+      - publicText
+      - reason
+      - recordingRetentionDays
+    DraftOutput:
+      type: object
+      properties:
+        version:
+          type: integer
+        state:
+          $ref: '#/components/schemas/DraftOutputStateEnum'
+        publicText:
+          type: string
+        consentText:
+          type: string
+        dataRetentionDays:
+          type: integer
+          nullable: true
+        recordingRetentionDays:
+          type: integer
+          nullable: true
+      required:
+      - consentText
+      - dataRetentionDays
+      - publicText
+      - recordingRetentionDays
+      - state
+      - version
+    DraftOutputStateEnum:
+      enum:
+      - draft
+      type: string
+      description: '* `draft` - draft'
     EntryInput:
       type: object
       properties:

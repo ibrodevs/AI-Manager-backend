@@ -1,5 +1,7 @@
 from django.urls import include, path
+from .policy_drafts import Drafts
 urlpatterns = [
+    path("policy-drafts/", Drafts.as_view()),
     path("moderation/", include("core.platform5.moderation_urls")),
     path("plans/", include("core.platform5.plans_urls")),
     path("", include("core.platform5.access_urls")),
