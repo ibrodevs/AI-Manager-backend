@@ -271,7 +271,10 @@ def analytics(c, days):
         transfers=dict(
             total=len(transfers),
             share=len(transfers) / len(calls) if calls else 0,
-            answered=0,
+            answered=m.CallTransfer.objects.filter(
+                company=c.company, status="answered", call__in=[x.pk for x in transfers]
+            ).values("call").distinct().count(),
+            # The reason of a handoff is not recorded yet: an empty value means "no data".
             reasons={},
         ),
     )
@@ -387,6 +390,8 @@ def read(c, name, id=None, days=30):
         return sub.plan if sub and sub.plan else s.DEFAULT_PLAN
     if name == "getUsage":
         return s.usage(c)
+    if name == "getLaunch":
+        return s.launch_state(c)
     if name == "getPlans":
         # Prices are assigned by platform staff; do not invent commercial terms.
         return [read(c, "getCurrentPlan")]
@@ -582,10 +587,12 @@ def read(c, name, id=None, days=30):
                 linesBusy=u["linesBusy"],
                 linesTotal=u["linesTotal"],
                 numbers=[{"id": str(n.pk), "e164": n.e164} for n in s.rows(c, m.PhoneNumber)],
-                integrations=read(c, "getIntegrations"),
+                # Staff may open the overview but not the integrations page.
+                integrations=read(c, "getIntegrations") if c.member.role in ["owner", "admin"] else [],
                 lastPublish=q["published"] if q else None,
             ),
             firstWeek=len(calls) < 10,
+            launch=s.launch_state(c) if c.member.role in ["owner", "admin"] else None,
             leadStats=dict(
                 total=len(leads),
                 today=sum(x.created_at.astimezone(tz).date() == today for x in leads),
@@ -1097,6 +1104,8 @@ def command(c, name, a):
         sub.full_clean()
         sub.save()
         return None
+    if name == "submitModeration":
+        return s.submit_moderation(c)
     if name == "buyMinutes":
         raise ValidationError(
             "Пакет минут подключает суперадминистратор после оплаты счёта."

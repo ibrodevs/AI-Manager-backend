@@ -229,23 +229,31 @@ def kb_state(ctx):
     )
 
 
+def required_fields(mode="leads"):
+    """Booking rules are required only when the assistant books by itself."""
+    return [
+        f["key"]
+        for b in BLOCKS
+        if b["key"] != "booking" or mode in ["booking", "semi"]
+        for f in b["fields"]
+        if f["level"] == "required" and not f.get("requiredWhen")
+    ]
+
+
 def required_missing(state, mode="leads"):
-    missing = []
-    for b in BLOCKS:
-        if b["key"] == "booking" and mode not in ["booking", "semi"]:
-            continue
-        for f in b["fields"]:
-            if (
-                f["level"] == "required"
-                and not f.get("requiredWhen")
-                and not state["fields"].get(f["key"])
-            ):
-                missing.append(f["key"])
+    missing = [key for key in required_fields(mode) if not state["fields"].get(key)]
     if not state["services"]:
         missing.append("services")
     if len([x for x in state["faq"] if x["active"]]) < 10:
         missing.append("faq")
     return missing
+
+
+def missing_labels(missing, limit=5):
+    names = {f["key"]: f["label"] for b in BLOCKS for f in b["fields"]}
+    names.update(services="хотя бы одна услуга", faq="минимум 10 частых вопросов")
+    text = ", ".join(names.get(key, key) for key in missing[:limit])
+    return text + (f" и ещё {len(missing) - limit}" if len(missing) > limit else "")
 
 
 @transaction.atomic
@@ -291,7 +299,9 @@ def publish(ctx, rollback=None):
             raise ValidationError(
                 {
                     "fields": missing,
-                    "detail": "Заполните обязательные поля перед публикацией.",
+                    "detail": "Заполните обязательные поля перед публикацией: "
+                    + missing_labels(missing)
+                    + ".",
                 }
             )
         q.fields = {**q.fields, "style.languages": normalize_languages(q.fields.get("style.languages"))}
@@ -315,6 +325,98 @@ def publish(ctx, rollback=None):
     )
     audit(ctx, "kb.rollback" if rollback else "kb.publish", q.version)
     return q.version
+
+
+def moderation_state(company):
+    """Current request and earlier decisions, in the words the cabinet uses. No names of moderators."""
+    items = list(m.Moderation.objects.filter(company=company).order_by("-created_at")[:20])
+    show = lambda x: dict(
+        status=x.status,
+        reason=x.reason if x.status in ["returned", "rejected"] else "",
+        version=x.version,
+        submittedAt=x.created_at.isoformat(),
+        decidedAt=x.decided_at.isoformat() if x.decided_at else None,
+    )
+    if not items:
+        return dict(status="none", reason="", version=None, submittedAt=None, decidedAt=None, history=[])
+    return dict(**show(items[0]), history=[show(x) for x in items[1:]])
+
+
+def launch_state(ctx):
+    """Launch checklist computed from facts. The same admission rules decide whether AI may answer."""
+    from .telephony import KB_COMPLETENESS_MIN
+    from .voice_status import activation_reasons
+
+    demand(ctx, "ai")
+    state = kb_state(ctx)
+    reasons = set(activation_reasons(ctx.company, include_mode=False))
+    mode = assistant(ctx)["mode"]
+    missing = required_missing(state, mode)
+    moderation = moderation_state(ctx.company)
+    verified = m.Call.objects.filter(
+        company=ctx.company,
+        number__isnull=False,
+        state__in=["received", "connecting", "active", "transferring", "ended"],
+    ).exists()
+    team = m.Membership.objects.filter(company=ctx.company, disabled_at=None).count() > 1
+    step = lambda key, done, href, required=True: dict(
+        key=key, done=bool(done), href=href, required=required
+    )
+    return dict(
+        threshold=KB_COMPLETENESS_MIN,
+        completeness=state["draft"]["completeness"],
+        requiredFields=required_fields(mode),
+        missingRequired=missing,
+        published=state["published"] is not None and "kb_incomplete" not in reasons,
+        moderation=moderation,
+        ready=not reasons,
+        steps=[
+            step(
+                "kb",
+                not missing and state["draft"]["completeness"] >= KB_COMPLETENESS_MIN,
+                "/onboarding" if ctx.member.role == "owner" else "/app/knowledge",
+            ),
+            step("publish", "kb_incomplete" not in reasons, "/app/knowledge"),
+            step("moderation", "moderation_pending" not in reasons, "/onboarding/10"),
+            step(
+                "billing",
+                not reasons & {"billing_inactive", "no_paid_lines"},
+                "/app/billing",
+            ),
+            step("number", "no_phone" not in reasons, "/app/settings/numbers"),
+            step("active", "company_inactive" not in reasons, None),
+            step("testCall", verified, "/app/calls", False),
+            step("team", team, "/app/team", False),
+        ],
+    )
+
+
+@transaction.atomic
+def submit_moderation(ctx):
+    """Put the company in the moderation queue. Repeating the request never creates a second one."""
+    from .telephony import KB_COMPLETENESS_MIN
+
+    demand(ctx, "owner")
+    company = m.Company.objects.select_for_update().get(pk=ctx.company.pk)
+    if company.status in ["suspended", "closed"]:
+        raise ValidationError("Компания заблокирована. Обратитесь в поддержку.")
+    current = moderation_state(company)
+    if current["status"] in ["queued", "approved"]:
+        return current
+    if current["status"] == "rejected":
+        raise ValidationError("Компании отказано в подключении. Обратитесь в поддержку.")
+    published = m.Questionnaire.objects.filter(company=company, status="published").first()
+    if not published or published.completeness < KB_COMPLETENESS_MIN:
+        raise ValidationError(
+            f"Сначала опубликуйте анкету с заполнением не ниже {KB_COMPLETENESS_MIN}%."
+        )
+    item = m.Moderation.objects.create(company=company, status="queued", version=published.version)
+    if company.status == "onboarding":
+        company.status = "moderation"
+        company.save(update_fields=["status"])
+    ctx.company = company
+    audit(ctx, "moderation.submit", item.pk, after={"version": published.version})
+    return moderation_state(company)
 
 
 def assistant(ctx):

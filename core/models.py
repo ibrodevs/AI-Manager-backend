@@ -671,11 +671,44 @@ class Integration(TenantModel):
 
 
 class Moderation(TenantModel):
-    status = models.CharField(max_length=20, default="queued")
-    reason = models.TextField(blank=True)
-    decided_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL
+    """One request and its decision. A new request is a new row, so the rows are the history."""
+
+    status = models.CharField(
+        "статус",
+        max_length=20,
+        default="queued",
+        choices=[
+            ("queued", "В очереди"),
+            ("approved", "Одобрено"),
+            ("returned", "Нужны правки"),
+            ("rejected", "Отклонено"),
+            ("superseded", "Заменено новой заявкой"),
+        ],
     )
+    # Published questionnaire version the request (and then the decision) refers to.
+    version = models.PositiveIntegerField("версия анкеты", null=True, blank=True)
+    reason = models.TextField("причина", blank=True)
+    assigned_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+        verbose_name="ответственный",
+    )
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        verbose_name="кто решил",
+    )
+    decided_at = models.DateTimeField("решение принято, UTC", null=True, blank=True)
+
+    class Meta(TenantModel.Meta):
+        verbose_name = "заявка на модерацию"
+        verbose_name_plural = "Модерация"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company"], condition=models.Q(status="queued"), name="one_queued_moderation_per_company"
+            )
+        ]
+
+    def __str__(self):
+        return f"Заявка от {self.created_at:%d.%m.%Y}"
 
 
 class Invitation(TenantModel):

@@ -1,0 +1,44 @@
+{% extends "admin/change_form.html" %}
+{% load i18n %}
+{% block after_field_sets %}
+{% if item %}
+<fieldset class="module"><h2>Автоматические подсказки</h2>
+  <ul style="list-style:none;margin:0;padding:10px">{% for ok, text in checks %}<li>{% if ok %}✅{% else %}⚠️{% endif %} {{ text }}</li>{% endfor %}</ul>
+  <p class="help" style="padding:0 10px 10px">Подсказки не принимают решение. Просмотрите тексты анкеты ниже.</p>
+</fieldset>
+{% if item.status == "queued" %}
+<fieldset class="module" id="moderation-decision"><h2>Решение</h2>
+  <div style="padding:10px">
+    <input type="hidden" name="version" value="{{ published.version|default:'' }}">
+    <label for="moderation-reason" style="float:none;width:auto">Причина (обязательна для возврата и отказа, её увидит владелец)</label><br>
+    <textarea id="moderation-reason" name="reason" rows="4" maxlength="2000" style="width:100%;max-width:700px"></textarea>
+    <p style="display:flex;flex-wrap:wrap;gap:8px">
+      {% url 'admin:core_moderation_decide' item.pk as decide %}
+      {% if item.assigned_to_id != user.pk %}<button class="button" style="padding:10px 15px" formmethod="post" formaction="{{ decide }}" name="decision" value="take">Взять в работу</button>{% endif %}
+      <button class="button" style="padding:10px 15px" formmethod="post" formaction="{{ decide }}" name="decision" value="approve">Одобрить версию {{ published.version|default:"—" }}</button>
+      <button class="button" style="padding:10px 15px" formmethod="post" formaction="{{ decide }}" name="decision" value="return">Вернуть на доработку</button>
+      <button class="button" style="padding:10px 15px;background:var(--delete-button-bg)" formmethod="post" formaction="{{ decide }}" name="decision" value="reject" onclick="return confirm('Отказать компании в подключении?')">Отказать</button>
+    </p>
+  </div>
+</fieldset>
+{% elif can_reopen %}
+<fieldset class="module"><h2>Пересмотр</h2>
+  <div style="padding:10px">
+    <label for="moderation-reason" style="float:none;width:auto">Причина пересмотра (её увидит владелец)</label><br>
+    <textarea id="moderation-reason" name="reason" rows="2" maxlength="2000" style="width:100%;max-width:700px"></textarea>
+    <p><button class="button" style="padding:10px 15px" formmethod="post" formaction="{% url 'admin:core_moderation_decide' item.pk %}" name="decision" value="reopen">Вернуть в очередь</button> <span class="help">Пока нового решения нет, AI не отвечает на звонки компании.</span></p>
+  </div>
+</fieldset>
+{% endif %}
+<fieldset class="module"><h2>История решений</h2>
+  <table style="width:100%"><thead><tr><th>Отправлено, UTC</th><th>Статус</th><th>Версия</th><th>Причина</th><th>Кто решил</th><th>Когда, UTC</th></tr></thead><tbody>
+  {% for row in history %}<tr><td>{{ row.created_at|date:"d.m.Y H:i" }}</td><td>{{ row.get_status_display }}</td><td>{{ row.version|default:"—" }}</td><td>{{ row.reason|default:"—"|linebreaksbr }}</td><td>{{ row.decided_by|default:"—" }}</td><td>{{ row.decided_at|date:"d.m.Y H:i"|default:"—" }}</td></tr>{% endfor %}
+  </tbody></table>
+</fieldset>
+<fieldset class="module"><h2>Опубликованная анкета{% if published %}, версия {{ published.version }}{% endif %}</h2>
+  <table style="width:100%"><tbody>{% for label, value in answers %}<tr><th style="width:30%;vertical-align:top">{{ label }}</th><td>{{ value|linebreaksbr }}</td></tr>{% empty %}<tr><td>Анкета не опубликована.</td></tr>{% endfor %}</tbody></table>
+</fieldset>
+{% if services %}<fieldset class="module"><h2>Услуги: {{ services|length }}</h2><ul style="padding:10px 30px">{% for x in services %}<li>{{ x.name }}{% if x.warning %} — {{ x.warning }}{% endif %}</li>{% endfor %}</ul></fieldset>{% endif %}
+{% if faq %}<fieldset class="module"><h2>Частые вопросы: {{ faq|length }}</h2><dl style="padding:10px">{% for x in faq %}<dt><strong>{{ x.question }}</strong></dt><dd>{{ x.shortAnswer|linebreaksbr }}</dd>{% endfor %}</dl></fieldset>{% endif %}
+{% endif %}
+{% endblock %}
