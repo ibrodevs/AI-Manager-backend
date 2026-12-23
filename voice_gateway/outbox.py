@@ -5,7 +5,6 @@ it (2xx). Failures are retried with exponential backoff. Messages of one call go
 a retried message blocks later messages of the same call, because Django ignores events that arrive
 after a newer sequence (TEL 13). Non-retryable answers keep the message as `dead` for diagnosis."""
 
-import json
 import os
 import sqlite3
 import threading
@@ -23,6 +22,7 @@ class Outbox:
     def __init__(self, path=":memory:", clock=time.time):
         self.clock = clock
         self.lock = threading.Lock()
+        self.call_locks = {}
         if path != ":memory:":
             # The database contains short-lived call session tokens. Ensure a new file is
             # private even when the process umask would otherwise create it as 0644.
@@ -51,13 +51,14 @@ class Outbox:
             )
             self.db.commit()
 
-    def due(self):
+    def due(self, call_key=None):
         """Pending messages that may be sent now, in order per call."""
         now = self.clock()
         with self.lock:
             rows = self.db.execute(
                 "SELECT message_id, call_key, seq, path, body, attempts, next_at, session FROM outbox"
-                " WHERE status = 'pending' ORDER BY call_key, seq"
+                " WHERE status = 'pending' AND (? IS NULL OR call_key = ?) ORDER BY call_key, seq",
+                (call_key, call_key),
             ).fetchall()
         ready, blocked = [], set()
         for row in rows:
@@ -72,7 +73,7 @@ class Outbox:
 
     def ack(self, message_id):
         with self.lock:
-            self.db.execute("UPDATE outbox SET status = 'delivered', last_error = '' WHERE message_id = ?", (message_id,))
+            self.db.execute("UPDATE outbox SET status = 'delivered', last_error = '', session = '' WHERE message_id = ?", (message_id,))
             self.db.commit()
 
     def retry(self, message_id, attempts, error):
@@ -88,16 +89,49 @@ class Outbox:
             self.db.execute("UPDATE outbox SET status = 'dead', last_error = ? WHERE message_id = ?", (error[:200], message_id))
             self.db.commit()
 
+    def call_lock(self, call_key):
+        """One sender per call: two parallel flushes could otherwise reorder its messages."""
+        with self.lock:
+            return self.call_locks.setdefault(call_key, threading.Lock())
+
+    def pending_calls(self):
+        with self.lock:
+            return [row[0] for row in self.db.execute("SELECT DISTINCT call_key FROM outbox WHERE status = 'pending'")]
+
+    def last_seq(self, call_key):
+        """Highest number ever used for a call. A restarted worker continues after it."""
+        with self.lock:
+            return self.db.execute("SELECT COALESCE(MAX(seq), 0) FROM outbox WHERE call_key = ?", (call_key,)).fetchone()[0]
+
+    def purge(self, older_than_s=7 * 86400):
+        """Delivered messages are kept for a week of diagnostics; dead ones stay until somebody looks at them."""
+        with self.lock:
+            self.db.execute("DELETE FROM outbox WHERE status = 'delivered' AND next_at < ?", (self.clock() - older_than_s,))
+            self.db.commit()
+            active = {row[0] for row in self.db.execute("SELECT DISTINCT call_key FROM outbox WHERE status = 'pending'")}
+            self.call_locks = {k: v for k, v in self.call_locks.items() if k in active or v.locked()}
+
+    def close(self):
+        with self.lock:
+            self.db.close()
+
     def counts(self):
         with self.lock:
             return dict(self.db.execute("SELECT status, COUNT(*) FROM outbox GROUP BY status").fetchall())
 
 
-def flush(outbox, client):
+def flush(outbox, client, call_key=None):
     """Sends every due message once. Returns counts and the Django reply of each delivered message."""
     summary = {"delivered": 0, "retry": 0, "dead": 0, "replies": {}}
+    for key in [call_key] if call_key is not None else outbox.pending_calls():
+        with outbox.call_lock(key):
+            _flush_call(outbox, client, key, summary)
+    return summary
+
+
+def _flush_call(outbox, client, key, summary):
     held_calls = set()  # a call whose message failed waits: later messages of it must not overtake
-    for message_id, call_key, _seq, path, body, attempts, _next_at, session in outbox.due():
+    for message_id, call_key, _seq, path, body, attempts, _next_at, session in outbox.due(key):
         if call_key in held_calls:
             continue
         try:
@@ -119,4 +153,3 @@ def flush(outbox, client):
             outbox.dead(message_id, f"http_{status}:{reply.get('reason', reply.get('detail', ''))}")
             summary["dead"] += 1
             held_calls.add(call_key)  # a rejected message blocks later ones too; they stay pending for diagnosis
-    return summary

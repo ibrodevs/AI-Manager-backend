@@ -63,6 +63,24 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  storage-init:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY}
+      # The command does not open the database; settings only require a PostgreSQL address.
+      DATABASE_URL: postgresql://allmanager_runtime:${DATABASE_RUNTIME_PASSWORD}@db:5432/allmanager
+      AUDIO_STORAGE_ENABLED: '1'
+      S3_ENDPOINT_URL: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-allmanager-recordings}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+    command: [python, manage.py, init_storage]
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
   api:
     build:
       context: .
@@ -75,6 +93,7 @@ services:
       CACHE_URL: redis://redis:6379/1
       AUDIO_STORAGE_ENABLED: '1'
       S3_ENDPOINT_URL: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL:-}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_BUCKET: ${S3_BUCKET:-allmanager-recordings}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
@@ -85,12 +104,24 @@ services:
       AI_PRIMARY_PROVIDER: ${AI_PRIMARY_PROVIDER:-anthropic}
       AI_FALLBACK_PROVIDER: ${AI_FALLBACK_PROVIDER:-}
       AI_MODEL: ${AI_MODEL:-claude-haiku-5-5}
+      AI_LLM_TIMEOUT_S: ${AI_LLM_TIMEOUT_S:-12}
+      AI_MAX_TOOL_ROUNDS: ${AI_MAX_TOOL_ROUNDS:-4}
+      AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-600}
+      AI_DAILY_TOKEN_BUDGET: ${AI_DAILY_TOKEN_BUDGET:-300000}
       AI_OFFLINE_TEST_MODE: ${AI_OFFLINE_TEST_MODE:-0}
-      VOICE_SERVICE_KEYS_JSON: ${VOICE_SERVICE_KEYS_JSON:-{}}
+      AI_RATE_LIMIT_PER_MINUTE: ${AI_RATE_LIMIT_PER_MINUTE:-20}
+      VOICE_TRANSFER_TIMEOUT_S: ${VOICE_TRANSFER_TIMEOUT_S:-20}
+      VOICE_SERVICE_KEYS_JSON: ${VOICE_SERVICE_KEYS_JSON:-}
+      # Only for tokens of the browser test call. Empty: the test call is shown as unavailable.
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
     ports:
     - 127.0.0.1:${API_BIND_PORT:-8000}:8000
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      storage-init:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
@@ -115,6 +146,7 @@ services:
       CACHE_URL: redis://redis:6379/1
       AUDIO_STORAGE_ENABLED: '1'
       S3_ENDPOINT_URL: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL:-}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_BUCKET: ${S3_BUCKET:-allmanager-recordings}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
@@ -125,6 +157,10 @@ services:
       AI_PRIMARY_PROVIDER: ${AI_PRIMARY_PROVIDER:-anthropic}
       AI_FALLBACK_PROVIDER: ${AI_FALLBACK_PROVIDER:-}
       AI_MODEL: ${AI_MODEL:-claude-haiku-5-5}
+      AI_LLM_TIMEOUT_S: ${AI_LLM_TIMEOUT_S:-12}
+      AI_MAX_TOOL_ROUNDS: ${AI_MAX_TOOL_ROUNDS:-4}
+      AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-600}
+      AI_DAILY_TOKEN_BUDGET: ${AI_DAILY_TOKEN_BUDGET:-300000}
       AI_OFFLINE_TEST_MODE: ${AI_OFFLINE_TEST_MODE:-0}
     command:
     - celery
@@ -134,6 +170,8 @@ services:
     - --loglevel=INFO
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      storage-init:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
@@ -172,31 +210,163 @@ services:
     stop_grace_period: 15s
     restart: unless-stopped
   livekit:
-    image: livekit/livekit-server:v1.8.4
+    image: livekit/livekit-server:v1.14.1
     profiles: [voice]
     restart: unless-stopped
-    command: [--config, /etc/livekit.yaml]
     environment:
-      LIVEKIT_KEYS: '${LIVEKIT_KEYS:?Set LIVEKIT_KEYS to api-key colon api-secret}'
-    volumes:
-    - ./deploy/voice/livekit.yaml:/etc/livekit.yaml:ro
+      LIVEKIT_KEYS: '${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET}'
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 50100
+          use_external_ip: false
+          # With a public NODE_IP (staging) the worker and livekit-sip still use the private address.
+          advertise_internal_ip: true
+        redis: {address: "redis:6379"}
+        webhook:
+          api_key: ${LIVEKIT_API_KEY}
+          urls: ["http://voice-worker:8090/livekit/webhook"]
+        logging: {level: info, json: true}
     ports:
     - 127.0.0.1:7880:7880
     - 127.0.0.1:7881:7881
     depends_on:
       redis:
         condition: service_healthy
-  asterisk:
-    image: andrius/asterisk:20
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://localhost:7880]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  # SIP <-> LiveKit. Not published: only Asterisk talks to it, inside this network.
+  livekit-sip:
+    image: livekit/sip:v1.9.0  # the version checked by the local smoke test
     profiles: [voice]
     restart: unless-stopped
+    environment:
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      LIVEKIT_WS_URL: ws://livekit:7880
+      SIP_CONFIG_BODY: |
+        redis: {address: "redis:6379"}
+        sip_port: 5060
+        rtp_port: 12000-12400
+        health_port: 8091
+        use_external_ip: false
+        allow_private_destinations: true
+        logging: {level: info}
+    depends_on:
+      livekit:
+        condition: service_healthy
+  asterisk:
+    image: andrius/asterisk:22.12.0_debian-trixie
+    profiles: [voice]
+    restart: unless-stopped
+    user: root
+    # render.sh writes the configuration; the entrypoint of the image then fixes ownership and drops root.
+    entrypoint: [/bin/sh, -c, "/opt/pbx/render.sh /etc/asterisk && exec /usr/local/bin/entrypoint.sh asterisk -f -U asterisk -p"]
+    environment:
+      VOICE_TRUNK_ID: ${VOICE_TRUNK_ID:?Set VOICE_TRUNK_ID}
+      VOICE_SIP_USERNAME: ${VOICE_SIP_USERNAME:?Set VOICE_SIP_USERNAME}
+      VOICE_SIP_PASSWORD: ${VOICE_SIP_PASSWORD:?Set VOICE_SIP_PASSWORD}
+      LIVEKIT_SIP_ADDRESS: livekit-sip:5060
+      # Until the operator gives an address, the trunk points to a reserved name that never answers.
+      SIP_OPERATOR_ADDRESS: ${SIP_OPERATOR_ADDRESS:-operator.invalid:5060}
+      SIP_OPERATOR_MATCH: ${SIP_OPERATOR_MATCH:-192.0.2.1}
+      SIP_OPERATOR_DOMAIN: ${SIP_OPERATOR_DOMAIN:-}
+      SIP_OPERATOR_USERNAME: ${SIP_OPERATOR_USERNAME:-}
+      SIP_OPERATOR_PASSWORD: ${SIP_OPERATOR_PASSWORD:-}
+      SIP_OPERATOR_CONTACT_USER: ${SIP_OPERATOR_CONTACT_USER:-}
+      VOICE_OUTBOUND_NUMBER: ${VOICE_OUTBOUND_NUMBER:-}
+      PBX_FALLBACK_NUMBER: ${PBX_FALLBACK_NUMBER:-}
+      PUBLIC_IP: ${PUBLIC_IP:-}
+    volumes:
+    - ./deploy/voice/asterisk:/opt/pbx:ro
     # Local profile: SIP and RTP are reachable from this machine only.
     # Public SIP/RTP exposure lives in compose.staging.yaml with its network rules.
     ports:
     - 127.0.0.1:5060:5060/udp
     - 127.0.0.1:5060:5060/tcp
     - 127.0.0.1:10000-10100:10000-10100/udp
+    depends_on:
+      livekit-sip:
+        condition: service_started
+        restart: true  # its address is resolved once, when Asterisk starts
+    healthcheck:
+      test: [CMD, asterisk, -rx, core waitfullybooted]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  voice-worker:
+    build: &voice-build
+      context: .
+      dockerfile: Dockerfile.voice
+    profiles: [voice]
+    restart: unless-stopped
+    environment: &voice-env
+      VOICE_DJANGO_URL: http://api:8000
+      VOICE_SERVICE_KEY_ID: ${VOICE_SERVICE_KEY_ID:-gateway-1}
+      VOICE_SERVICE_KEYS_JSON: ${VOICE_SERVICE_KEYS_JSON:-}
+      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      VOICE_TRUNK_ID: ${VOICE_TRUNK_ID}
+      VOICE_COUNTRY_CODE: ${VOICE_COUNTRY_CODE:-996}
+      VOICE_SIP_HEALTH_URL: http://livekit-sip:8091
+      VOICE_OUTBOUND_ADDRESS: asterisk:5060
+      VOICE_OUTBOUND_NUMBER: ${VOICE_OUTBOUND_NUMBER:-}
+      VOICE_INSTANCE_ID: ${VOICE_INSTANCE_ID:-voice-1}
+      VOICE_DATA_DIR: /var/lib/voice
+      VOICE_HTTP_HOST: 0.0.0.0
+      VOICE_ENGINE: ${VOICE_ENGINE:-cascade}
+      VOICE_STT_PROVIDER: ${VOICE_STT_PROVIDER:-none}
+      VOICE_STT_FALLBACK: ${VOICE_STT_FALLBACK:-none}
+      VOICE_TTS_PROVIDER: ${VOICE_TTS_PROVIDER:-none}
+      VOICE_TTS_FALLBACK: ${VOICE_TTS_FALLBACK:-none}
+      VOICE_VAD: ${VOICE_VAD:-webrtc}
+      VOICE_MAX_CALLS: ${VOICE_MAX_CALLS:-20}
+      VOICE_ENDPOINT_SILENCE_MS: ${VOICE_ENDPOINT_SILENCE_MS:-500}
+      VOICE_ENDPOINT_UNSURE_MS: ${VOICE_ENDPOINT_UNSURE_MS:-700}
+      VOICE_BARGE_IN_MS: ${VOICE_BARGE_IN_MS:-140}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      ELEVENLABS_STT_MODEL: ${ELEVENLABS_STT_MODEL:-scribe_v2_realtime}
+      ELEVENLABS_TTS_MODEL: ${ELEVENLABS_TTS_MODEL:-eleven_v4_turbo}
+      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-}
+      ELEVENLABS_VOICE_ID_KY: ${ELEVENLABS_VOICE_ID_KY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_REALTIME_MODEL: ${OPENAI_REALTIME_MODEL:-}
+      OPENAI_REALTIME_VOICE: ${OPENAI_REALTIME_VOICE:-marin}
+    volumes:
+    - voicedata:/var/lib/voice
+    depends_on:
+      api:
+        condition: service_healthy
+      voice-provision:
+        condition: service_completed_successfully
+    # Alive, not ready: a missing provider key must not restart the worker. /ready tells the difference.
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8090/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    stop_grace_period: 60s
+  voice-provision:
+    build: *voice-build
+    profiles: [voice]
+    environment:
+      <<: *voice-env
+      # Only this one-shot job needs the password between the PBX and livekit-sip.
+      VOICE_SIP_USERNAME: ${VOICE_SIP_USERNAME}
+      VOICE_SIP_PASSWORD: ${VOICE_SIP_PASSWORD}
+    command: [python, -m, voice_gateway.provision]
+    depends_on:
+      livekit:
+        condition: service_healthy
 volumes:
   pgdata: null
   redisdata: null
   seaweeddata: null
+  voicedata: null

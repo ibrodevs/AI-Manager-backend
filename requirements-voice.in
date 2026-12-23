@@ -1,0 +1,7 @@
+# Voice worker only (voice_gateway). Django does not need these packages.
+aiohttp>=3.14,<4
+lameenc>=1.9,<2
+livekit>=1.4,<2
+livekit-api>=2.1,<3
+numpy>=2.5,<3
+webrtcvad-wheels>=2.0.14,<3

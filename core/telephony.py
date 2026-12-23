@@ -8,6 +8,7 @@ and the configured SIP trunk, checked here.
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 import time
 import uuid
@@ -18,6 +19,7 @@ from math import ceil
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
+from django.db.models import Sum
 from django.utils import timezone
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework import status
@@ -25,6 +27,7 @@ from rest_framework import status
 from . import models as m
 from .middleware import set_tenant
 from .serializers import phone as normalize_phone
+from .services import normalize_languages
 
 log = logging.getLogger("core.telephony")
 
@@ -36,6 +39,7 @@ ADMISSION_CACHE_S = 10  # TEL 08: a switch change applies to new calls within 10
 OPEN_STATES = ["received", "connecting", "active", "transferring"]
 TERMINAL_STATES = ["ended", "failed"]
 KB_COMPLETENESS_MIN = 70
+TEST_TRUNK = "webrtc-test"  # browser test calls: no phone line, no billing
 EVENT_KINDS = {
     "call.received": ([], None),
     "call.connecting": (["received"], "connecting"),
@@ -44,6 +48,8 @@ EVENT_KINDS = {
     "call.ended": (OPEN_STATES, "ended"),
     "call.failed": (OPEN_STATES, "failed"),
 }
+AI_DISCLOSURE = re.compile(r"\bAI\b|\bИИ\b|виртуальн|искусствен|жасалма|робот|бот\b", re.IGNORECASE)
+RECORDING_NOTICE = re.compile(r"запис|жазыл|жазып", re.IGNORECASE)
 
 
 class VoiceError(APIException):
@@ -129,16 +135,39 @@ def admission_reasons(company):
         reasons.append("company_inactive")
     if company.ai_mode == "off":
         reasons.append("ai_off")
+    elif company.ai_mode == "all_human":
+        # The owner asked for people only: the AI must not pick up the phone.
+        reasons.append("all_human")
     moderation = m.Moderation.objects.filter(company=company).order_by("-created_at").first()
     if not moderation or moderation.status != "approved":
         reasons.append("moderation_pending")
     subscription = m.Subscription.objects.filter(company=company).order_by("-period_end").first()
     if not subscription or not subscription.paid or subscription.period_end <= now:
         reasons.append("billing_inactive")
+    elif subscription.minutes_total and subscription.overage_policy == "stop_ai":
+        used = m.Call.objects.filter(
+            company=company, started_at__gte=subscription.period_start, started_at__lt=subscription.period_end
+        ).aggregate(n=Sum("billed_seconds"))["n"] or 0
+        if used >= subscription.minutes_total * 60:
+            reasons.append("minutes_exhausted")
     published = m.Questionnaire.objects.filter(company=company, status="published").first()
     if not published or published.completeness < KB_COMPLETENESS_MIN:
         reasons.append("kb_incomplete")
     return reasons, published, subscription
+
+
+def voice_greeting(company, published):
+    """The configured greeting, always with AI disclosure and, when calls are recorded, a notice (TZ 5, 21)."""
+    greeting = str((published.fields or {}).get("style.greeting", "") or "").strip()
+    if not greeting:
+        saved = m.Assistant.objects.filter(company=company).values_list("settings", flat=True).first() or {}
+        greeting = str(saved.get("greeting") or "").strip() or f"Здравствуйте, {company.name}."
+    greeting = greeting[:400]
+    if not AI_DISCLOSURE.search(greeting):
+        greeting += " Я виртуальный помощник."
+    if settings.AUDIO_STORAGE_ENABLED and not RECORDING_NOTICE.search(greeting):
+        greeting += " Разговор записывается."
+    return greeting
 
 
 def cached_admission(company):
@@ -151,7 +180,8 @@ def cached_admission(company):
         "reasons": reasons,
         "kbVersion": published.version if published else None,
         "linesTotal": subscription.lines_total if subscription else 0,
-        "greeting": (published.fields or {}).get("style.greeting", "") if published else "",
+        "greeting": voice_greeting(company, published) if published else "",
+        "languages": normalize_languages((published.fields or {}).get("style.languages")) if published else [],
     }
     cache.set(key, result, ADMISSION_CACHE_S)
     return result
@@ -169,7 +199,7 @@ def _resolve_number(e164, trunk_id):
 def _open_calls(company, number=None):
     qs = m.Call.objects.filter(
         company=company, state__in=OPEN_STATES, lease_expires_at__gt=timezone.now()
-    )
+    ).exclude(trunk_id=TEST_TRUNK)
     if number is not None:
         qs = qs.filter(number=number)
     return qs.count()
@@ -200,6 +230,8 @@ def route_call(data):
         admission = cached_admission(locked)
         existing = m.Call.objects.filter(company=locked, external_id=external_id).first()
         if existing:
+            if existing.number_id != number.pk or existing.trunk_id != trunk_id:
+                return {"allowed": False, "reason": "unknown_route"}
             if existing.state in TERMINAL_STATES:
                 return {"allowed": False, "reason": "call_finished", "callId": str(existing.pk)}
             # Gateway retry of the same call: rotate the token, keep the one call row.
@@ -207,7 +239,7 @@ def route_call(data):
             existing.session_expires_at = now + SESSION_TTL
             existing.lease_expires_at = now + LEASE_TTL
             existing.save(update_fields=["session_token_hash", "session_expires_at", "lease_expires_at"])
-            return _route_answer(locked, existing, token, admission)
+            return _route_answer(locked, existing, token, admission, resumed=True)
 
         reasons = list(admission["reasons"])
         if not reasons:
@@ -220,6 +252,9 @@ def route_call(data):
             company=locked,
             number=number,
             caller=caller,
+            contact=m.Contact.objects.filter(company=locked, phone=caller).first() if caller else None,
+            kb_version=admission["kbVersion"],
+            outcome="missed" if reasons else "no_result",
             external_id=external_id,
             trunk_id=trunk_id,
             started_at=now,
@@ -236,7 +271,7 @@ def route_call(data):
         return _route_answer(locked, call, token, admission)
 
 
-def _route_answer(company, call, token, admission):
+def _route_answer(company, call, token, admission, resumed=False):
     return {
         "allowed": True,
         "reason": "",
@@ -246,7 +281,24 @@ def _route_answer(company, call, token, admission):
         "sessionToken": token,
         "kbVersion": admission["kbVersion"],
         "greeting": admission["greeting"],
+        "languages": admission["languages"],
+        "recordingEnabled": settings.AUDIO_STORAGE_ENABLED,
+        "maxCallSeconds": max_call_seconds(company),
+        # A restarted worker continues the same call: numbering goes on from here.
+        "resumed": resumed,
+        "state": call.state,
+        "lastSequence": call.last_sequence,
+        "elapsedMs": max(0, int((timezone.now() - call.connected_at).total_seconds() * 1000)) if call.connected_at else 0,
     }
+
+
+def max_call_seconds(company):
+    saved = m.Assistant.objects.filter(company=company).values_list("settings", flat=True).first() or {}
+    try:
+        minutes = int(saved.get("maxCallMinutes") or 10)
+    except (TypeError, ValueError):
+        minutes = 10
+    return max(1, min(60, minutes)) * 60
 
 
 # ---- session authorization for turns (TEL 10) -------------------------------
@@ -268,7 +320,21 @@ def authorize_session(call_id, token):
 
 
 def run_call_turn(call_id, token, data):
-    from .assistant import run_voice_turn
+    """One complete turn. The streaming endpoint consumes the same generator piece by piece."""
+    return drain(stream_call_turn(call_id, token, data))
+
+
+def drain(generator):
+    while True:
+        try:
+            next(generator)
+        except StopIteration as done:
+            return done.value
+
+
+def stream_call_turn(call_id, token, data):
+    """Yields speakable text pieces, returns the saved reply. Nothing is yielded before it is safe to say."""
+    from .assistant import stream_voice_turn
 
     text = str(data.get("message", "")).strip()
     if not 1 <= len(text) <= 1000:
@@ -280,17 +346,41 @@ def run_call_turn(call_id, token, data):
     with transaction.atomic():
         set_tenant(call.company_id)
         company = m.Company.objects.get(pk=call.company_id)
-        conv = call.conversation
-        if conv is None:
-            conv = m.Conversation.objects.create(company=company, channel="phone", external_id=call.external_id or str(call.pk))
-            call.conversation = conv
-            call.save(update_fields=["conversation"])
+        conv = call_conversation(call)
     # The model runs outside any transaction; the orchestrator opens its own short ones (AI 05).
-    reply = run_voice_turn(company, call.pk, conv.pk, text, turn_id)
+    reply = yield from stream_voice_turn(company, call.pk, conv.pk, text, turn_id)
     with transaction.atomic():
         set_tenant(call.company_id)
-        m.Call.objects.filter(pk=call.pk).update(lease_expires_at=timezone.now() + LEASE_TTL)
+        renew_lease(call.pk)
     return reply
+
+
+def call_conversation(call):
+    """The one dialogue of a call; created on first use. Needs the tenant context and a transaction."""
+    locked = m.Call.objects.select_for_update().get(pk=call.pk)
+    if locked.conversation_id is None:
+        locked.conversation = m.Conversation.objects.create(
+            company_id=locked.company_id, channel="phone", contact_id=locked.contact_id,
+            external_id=locked.external_id or str(locked.pk),
+        )
+        locked.save(update_fields=["conversation"])
+    call.conversation = locked.conversation
+    return locked.conversation
+
+
+def renew_lease(call_pk):
+    """Only an open call has a lease: a late reply must not revive a finished one."""
+    return m.Call.objects.filter(pk=call_pk, state__in=OPEN_STATES).update(lease_expires_at=timezone.now() + LEASE_TTL)
+
+
+def heartbeat(call_id, token):
+    """Keeps a silent but live call on its line. Not an event: it carries no order and is never replayed."""
+    call = authorize_session(call_id, token)
+    with transaction.atomic():
+        set_tenant(call.company_id)
+        renewed = renew_lease(call.pk)
+        conv = call.conversation
+    return {"state": call.state, "renewed": bool(renewed), "operatorTookOver": bool(conv and conv.state == "operator")}
 
 
 # ---- signed lifecycle events (TEL 11–14) ------------------------------------
@@ -379,49 +469,58 @@ def apply_event(data, raw_body):
         return {"result": result, "state": call.state}
 
 
-def _finish_call(call, target, occurred, reason, outcome):
-    if call.state in TERMINAL_STATES:
-        return
+def _close_call(call, target, ended_at, reason):
+    """Terminal state, one billing calculation, and the end of the session and the lease."""
     call.state = target
-    call.ended_at = occurred
-    call.end_reason = reason or ("provider" if target == "failed" else "normal")
-    if call.connected_at:
-        duration = max(0, int((occurred - call.connected_at).total_seconds()))
-    else:
-        duration = 0  # unanswered or cancelled: no billed seconds
-    call.duration_s = duration
-    call.billed_seconds = _billed_seconds(duration)
-    if outcome in {"lead_created", "transferred", "no_result", "dropped", "missed"}:
-        call.outcome = outcome
+    call.ended_at = ended_at
+    call.end_reason = reason
+    # Unanswered or cancelled before the answer: no billed seconds. Browser tests are never billed.
+    call.duration_s = max(0, int((ended_at - call.connected_at).total_seconds())) if call.connected_at else 0
+    call.billed_seconds = 0 if call.trunk_id == TEST_TRUNK else _billed_seconds(call.duration_s)
     call.session_token_hash = ""
     call.session_expires_at = None
     call.lease_expires_at = None
+
+
+def _finish_call(call, target, occurred, reason, outcome):
+    if call.state in TERMINAL_STATES:
+        return
+    _close_call(call, target, occurred, reason or ("provider" if target == "failed" else "normal"))
+    if outcome in {"lead_created", "transferred", "no_result", "dropped", "missed"}:
+        call.outcome = outcome
+    # The dialogue, contact, lead and timings are taken from what Django saved, not from the event.
+    from .voice_calls import finalize_call
+
+    finalize_call(call)
 
 
 # ---- lease sweeper (TEL 20) --------------------------------------------------
 
 def expire_stale_calls(now=None):
     """Frees lines of calls whose gateway stopped renewing the lease. Runs from beat (TEL 20).
-    Uses only the sweeper policy: it cannot read calls of companies outside this lease check."""
+
+    The sweeper policy only finds expired calls. Each one is closed under its own tenant: a closed call no
+    longer matches the sweeper policy, and PostgreSQL refuses an update that hides the row from its author."""
+    from .voice_calls import finalize_call
+
     now = now or timezone.now()
-    finished = 0
     with transaction.atomic():
         _set_guc("app.voice_sweeper", "on")
-        for call in m.Call.objects.select_for_update().filter(
-            state__in=OPEN_STATES, lease_expires_at__lt=now
-        ):
-            call.state = "failed"
-            call.end_reason = "gateway_lost"
-            call.ended_at = call.lease_expires_at
-            call.session_token_hash = ""
-            call.session_expires_at = None
-            if call.connected_at:
-                call.duration_s = max(0, int((call.ended_at - call.connected_at).total_seconds()))
-                call.billed_seconds = _billed_seconds(call.duration_s)
-            call.lease_expires_at = None
+        expired = list(m.Call.objects.filter(state__in=OPEN_STATES, lease_expires_at__lt=now).values_list("pk", "company_id"))
+        _set_guc("app.voice_sweeper", "off")
+    finished = 0
+    for call_pk, company_id in expired:
+        with _company_tx(company_id):
+            # The gateway may have come back between the two transactions: the lease is checked again.
+            call = m.Call.objects.select_for_update().filter(
+                pk=call_pk, state__in=OPEN_STATES, lease_expires_at__lt=now).first()
+            if call is None:
+                continue
+            _close_call(call, "failed", call.lease_expires_at, "gateway_lost")
+            call.outcome = "dropped" if call.connected_at else "missed"
+            finalize_call(call)
             call.save()
             finished += 1
-        _set_guc("app.voice_sweeper", "off")
     return finished
 
 
@@ -464,21 +563,58 @@ def request_transfer(conv, call):
 
 
 TRANSFER_RESULTS = {"answered", "no_answer", "busy", "failed"}
-BUSY_MESSAGE = "Сейчас все заняты."
+PHRASES = {
+    "ru": {
+        "connecting": "Соединяю с сотрудником, оставайтесь на линии.",
+        "busy": "Сейчас все заняты.",
+        "cannot_continue": "Не могу продолжить разговор.",
+        "lead": "Заявка №{number} создана, администратор свяжется с вами.",
+        "ask_phone": "Назовите, пожалуйста, номер телефона, и администратор свяжется с вами.",
+    },
+    "ky": {
+        "connecting": "Сизди кызматкер менен туташтырып жатам, линияда калыңыз.",
+        "busy": "Азыр баары бош эмес.",
+        "cannot_continue": "Сүйлөшүүнү уланта албайм.",
+        "lead": "№{number} өтүнмө түзүлдү, администратор сиз менен байланышат.",
+        "ask_phone": "Телефон номериңизди айтып коюңузчу, администратор сиз менен байланышат.",
+    },
+}
+_KYRGYZ = re.compile(r"[ңөү]", re.IGNORECASE)
+
+
+def phrase(language, key, **values):
+    return PHRASES.get(language, PHRASES["ru"])[key].format(**values)
+
+
+def text_language(text, languages):
+    """Kyrgyz is recognised by its own letters; the same rule as in the voice worker."""
+    if "ky" in languages and (_KYRGYZ.search(text or "") or languages == ["ky"]):
+        return "ky"
+    return "ru"
+
+
+def call_language(call):
+    """Language of service phrases: the caller's last words, within the company's languages."""
+    last = m.Message.objects.filter(conversation_id=call.conversation_id, author="client").order_by("-created_at").first() if call.conversation_id else None
+    return text_language(last.body if last else "", cached_admission(call.company)["languages"])
 
 
 def record_transfer_result(call, transfer_id, result, wait_ms):
     """Saves the gateway's outcome. A callback lead is created and saved before the caller hears
     that it exists (TEL 18). Replays return the stored outcome."""
-    from .assistant import _create_lead_from_dialog
-
     if result not in TRANSFER_RESULTS:
         raise ValidationError("Некорректный результат перевода.")
     attempt = m.CallTransfer.objects.select_for_update().filter(call=call, pk=transfer_id).first()
     if attempt is None:
         raise VoiceError({"detail": "Перевод не найден.", "reason": "transfer_not_found"})
     if attempt.status not in ("requested", "dialing"):
-        return {"status": attempt.status, "replayed": True, "message": "", "leadNumber": attempt.lead.number if attempt.lead else None}
+        # The gateway may have lost the first answer: it gets the same facts again, nothing is created.
+        number = attempt.lead.number if attempt.lead else None
+        language = call_language(call)
+        message = "" if attempt.status == "answered" else phrase(language, "busy") + " " + (
+            phrase(language, "lead", number=number) if number else phrase(language, "ask_phone"))
+        return {"status": attempt.status, "replayed": True, "message": message, "leadNumber": number,
+                "needsPhone": attempt.status != "answered" and number is None}
     now = timezone.now()
     attempt.wait_ms = max(0, int(wait_ms or 0))
     attempt.ended_at = now
@@ -488,26 +624,25 @@ def record_transfer_result(call, transfer_id, result, wait_ms):
         attempt.save()
         return {"status": "answered", "message": "", "leadNumber": None, "needsPhone": False}
     attempt.status = result
-    conv = call.conversation
-    if conv is None:
-        conv = m.Conversation.objects.create(company=call.company, channel="phone", external_id=call.external_id or str(call.pk))
-        call.conversation = conv
-        call.save(update_fields=["conversation"])
-    if call.caller:
-        created, lead = _create_lead_from_dialog(
-            {"company_id": call.company_id}, conv, "callback", call.caller, "", "",
-            f"Перевод не удался: {result}", "", priority="urgent",
-        )
-        attempt.lead = lead
-        message = f"{BUSY_MESSAGE} Заявка №{created['leadNumber']} создана, администратор свяжется с вами."
-        needs_phone = False
-        lead_number = created["leadNumber"]
-    else:
-        message = f"{BUSY_MESSAGE} Назовите, пожалуйста, номер телефона, и администратор свяжется с вами."
-        needs_phone = True
-        lead_number = None
+    saved = callback_lead(call, f"Перевод не удался: {result}")
+    attempt.lead = saved["lead"]
     attempt.save()
-    return {"status": result, "message": message, "leadNumber": lead_number, "needsPhone": needs_phone}
+    return {"status": result, "message": saved["message"], "leadNumber": saved["leadNumber"], "needsPhone": saved["needsPhone"]}
+
+
+def callback_lead(call, comment, opening="busy"):
+    """Saves an urgent callback for a known caller, or asks for a number. The text matches what was saved."""
+    from .assistant import _create_lead_from_dialog
+
+    language = call_language(call)
+    if not call.caller:
+        return {"lead": None, "leadNumber": None, "needsPhone": True,
+                "message": f"{phrase(language, opening)} {phrase(language, 'ask_phone')}"}
+    created, lead = _create_lead_from_dialog(
+        {"company_id": call.company_id}, call_conversation(call), "callback", call.caller, "", "", comment, "", priority="urgent",
+    )
+    return {"lead": lead, "leadNumber": created["leadNumber"], "needsPhone": False,
+            "message": f"{phrase(language, opening)} {phrase(language, 'lead', number=created['leadNumber'])}"}
 
 
 # ---- reconciliation after a gateway restart (TEL 20) ---------------------------

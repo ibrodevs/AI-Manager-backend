@@ -1,0 +1,27 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+	# Voice endpoints are for the worker inside the private network. Their signature is still checked by Django.
+	@voice path /api/v1/voice/*
+	respond @voice 404
+	reverse_proxy api:8000
+}
+
+{$LIVEKIT_DOMAIN} {
+	reverse_proxy livekit:7880
+}
+
+{$MEDIA_DOMAIN} {
+	# Only signed downloads from one bucket. Uploads, listing and other methods never reach the storage.
+	@signed {
+		method GET HEAD
+		path /{$S3_BUCKET}/*
+		query X-Amz-Signature=*
+	}
+	handle @signed {
+		reverse_proxy seaweedfs:8333
+	}
+	respond 404
+}

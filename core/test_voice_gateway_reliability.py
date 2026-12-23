@@ -183,4 +183,5 @@ class GatewayReliabilityTests(TestCase):
         self.assertEqual((call.state, call.end_reason, call.outcome), ("ended", "staff", "transferred"))
         self.assertEqual(m.CallTransfer.objects.get(call=call).status, "answered")
         self.assertFalse(m.Lead.objects.exists())
-        self.assertEqual(speech.spoken[-1], "Перевожу вас на сотрудника.")  # the AI says nothing after connection
+        # An explicit request is served by the server rule, and the AI says nothing after connection.
+        self.assertEqual(speech.spoken[-1], "Соединяю с сотрудником, оставайтесь на линии.")

@@ -9,11 +9,13 @@ API keys are read from Django settings on the server only. Keys and request
 bodies are never written to logs or error messages.
 """
 
+import http.client
 import json
 import re
 import socket
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from django.conf import settings
@@ -54,6 +56,19 @@ class LlmResult:
     provider: str
 
 
+@contextmanager
+def _provider_errors():
+    """Maps transport failures to stable reasons. Status code only: a body may echo request data."""
+    try:
+        yield
+    except (TimeoutError, socket.timeout) as exc:
+        raise LlmTimeout() from exc
+    except urllib.error.HTTPError as exc:
+        raise LlmUnavailable(f"http_{exc.code}") from exc
+    except (urllib.error.URLError, http.client.HTTPException, json.JSONDecodeError, ConnectionError) as exc:
+        raise LlmUnavailable() from exc
+
+
 class AnthropicProvider:
     name = "anthropic"
     endpoint = "https://api.anthropic.com/v1/messages"
@@ -65,17 +80,20 @@ class AnthropicProvider:
         self.model = model
         self.timeout_s = timeout_s
 
-    def complete(self, system, messages, tools, max_tokens, knowledge=None):
+    def _open(self, system, messages, tools, max_tokens, stream=False):
         body = {
             "model": self.model,
             "max_tokens": max_tokens,
             "system": system,
             "messages": _anthropic_messages(messages),
-            "tools": [
+        }
+        if tools:
+            body["tools"] = [
                 {"name": t["name"], "description": t["description"], "input_schema": t["input_schema"]}
                 for t in tools
-            ],
-        }
+            ]
+        if stream:
+            body["stream"] = True
         request = urllib.request.Request(
             self.endpoint,
             data=json.dumps(body).encode("utf-8"),
@@ -86,16 +104,49 @@ class AnthropicProvider:
                 "anthropic-version": "2023-06-01",
             },
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+        return urllib.request.urlopen(request, timeout=self.timeout_s)
+
+    def stream(self, system, messages, tools, max_tokens):
+        """Yields text as it is generated; returns the same LlmResult as `complete` (tool calls included)."""
+        blocks, usage, finished = {}, {"input": 0, "output": 0}, False
+        with _provider_errors():
+            with self._open(system, messages, tools, max_tokens, stream=True) as response:
+                for raw in response:
+                    line = raw.decode("utf-8").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    event = json.loads(line[5:])
+                    kind = event.get("type")
+                    if kind == "message_start":
+                        usage["input"] = int((event["message"].get("usage") or {}).get("input_tokens") or 0)
+                    elif kind == "content_block_start":
+                        blocks[event["index"]] = {**event["content_block"], "json": "", "text": event["content_block"].get("text", "")}
+                    elif kind == "content_block_delta":
+                        delta = event["delta"]
+                        if delta.get("type") == "text_delta":
+                            blocks[event["index"]]["text"] += delta["text"]
+                            yield delta["text"]
+                        elif delta.get("type") == "input_json_delta":
+                            blocks[event["index"]]["json"] += delta["partial_json"]
+                    elif kind == "message_delta":
+                        usage["output"] = int((event.get("usage") or {}).get("output_tokens") or 0)
+                    elif kind == "message_stop":
+                        finished = True
+                    elif kind == "error":
+                        raise LlmUnavailable((event.get("error") or {}).get("type", "stream_error"))
+            if not finished:
+                raise LlmUnavailable("stream_interrupted")
+            ordered = [blocks[index] for index in sorted(blocks)]
+            return LlmResult(
+                text="".join(b["text"] for b in ordered if b.get("type") == "text").strip(),
+                tool_calls=[ToolCall(b["id"], b["name"], json.loads(b["json"] or "{}")) for b in ordered if b.get("type") == "tool_use"],
+                input_tokens=usage["input"], output_tokens=usage["output"], model=self.model, provider=self.name,
+            )
+
+    def complete(self, system, messages, tools, max_tokens, knowledge=None):
+        with _provider_errors():
+            with self._open(system, messages, tools, max_tokens) as response:
                 payload = json.loads(response.read().decode("utf-8"))
-        except (TimeoutError, socket.timeout) as exc:
-            raise LlmTimeout() from exc
-        except urllib.error.HTTPError as exc:
-            # Status code only: the body may echo request data.
-            raise LlmUnavailable(f"http_{exc.code}") from exc
-        except (urllib.error.URLError, json.JSONDecodeError) as exc:
-            raise LlmUnavailable() from exc
         text, calls = [], []
         for block in payload.get("content", []):
             if block.get("type") == "text":
@@ -158,12 +209,14 @@ class OfflineTestProvider:
         lowered = user_text.lower()
         if re.search(r"сколько|стоит|цен", lowered):
             calls.append(ToolCall("offline_1", "get_service", {"query": user_text}))
-        elif re.search(r"записат|заявк|перезвон|заказ", lowered):
+        elif re.search(r"запис|запиш|заявк|перезвон|заказ", lowered):
             phone = _phone(user_text) or next((p for p in map(_phone, history[:-1]) if p), None)
+            if not phone and "phone=\"caller\"" in system:
+                phone = "caller"  # a phone call with a visible number: the server fills it in
             name = _name(user_text)
             if phone and name:
                 calls.append(ToolCall("offline_1", "create_lead", {
-                    "type": "booking" if "записат" in lowered else "callback",
+                    "type": "booking" if re.search(r"запис|запиш", lowered) else "callback",
                     "name": name,
                     "phone": phone,
                     "service": _service_in_history(knowledge.get("services", []), history),

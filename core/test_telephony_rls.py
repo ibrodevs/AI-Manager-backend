@@ -11,7 +11,8 @@ from django.test import TestCase
 from django.utils import timezone
 
 from . import models as m
-from .telephony import sha256
+from .telephony import expire_stale_calls, sha256
+from .voice_calls import purge_recordings, summarize
 
 
 @skipUnless(connection.vendor == "postgresql", "telephony RLS needs PostgreSQL")
@@ -102,3 +103,41 @@ class TelephonyRlsTests(TestCase):
                 self.assertEqual([r[0] for r in cursor.fetchall()], ["rls-a"])
             finally:
                 cursor.execute("RESET ROLE")
+
+    # --- jobs and endpoints under a role like allmanager_runtime / allmanager_worker ---------------
+
+    def become_worker(self):
+        """The rest of this test transaction runs without BYPASSRLS, as in production."""
+        with connection.cursor() as cursor:
+            cursor.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO allmanager_rls_test")
+            cursor.execute("SELECT set_config('app.company_id', '', true)")
+            cursor.execute("SET LOCAL ROLE allmanager_rls_test")
+        self.addCleanup(self.reset_role)
+
+    def reset_role(self):
+        with connection.cursor() as cursor:
+            cursor.execute("RESET ROLE")
+
+    def test_expired_lease_really_frees_the_line(self):
+        self.become_worker()
+        self.assertEqual(expire_stale_calls(), 1)
+        self.assertEqual(expire_stale_calls(), 0)
+        self.reset_role()
+        self.call_a.refresh_from_db()
+        self.assertEqual((self.call_a.state, self.call_a.end_reason, self.call_a.lease_expires_at), ("failed", "gateway_lost", None))
+
+    def test_summary_and_retention_jobs_stay_inside_their_company(self):
+        conversation = m.Conversation.objects.create(company=self.a, channel="phone")
+        m.Message.objects.create(company=self.a, conversation=conversation, direction="in", author="client", body="Алло")
+        m.Call.objects.filter(pk=self.call_a.pk).update(state="ended", postprocess_status="pending", conversation=conversation)
+        for company, call in ((self.a, self.call_a), (self.b, m.Call.objects.get(external_id="rls-b"))):
+            m.CallRecording.objects.create(company=company, call=call, object_key=f"{company.pk}/x", status="ready",
+                                           retention_until=timezone.now() - timedelta(days=1))
+        self.become_worker()
+        self.assertEqual(summarize(self.b.pk, self.call_a.pk), "skipped")
+        self.assertEqual(summarize(self.a.pk, self.call_a.pk), "facts")
+        with patch("core.storage.delete") as delete:
+            self.assertEqual(purge_recordings(self.a.pk), 1)
+        delete.assert_called_once_with(f"{self.a.pk}/x")
+        self.reset_role()
+        self.assertEqual(m.CallRecording.objects.get(company=self.b).status, "ready")

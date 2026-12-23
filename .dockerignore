@@ -2,9 +2,13 @@
 .venv
 **/__pycache__
 *.sqlite3
-.env
-.env.local
-.env.docker
+# Secrets, dumps and local state must never become an image layer.
+.env*
+!.env*.example
+.voice-local
+voice-data
+backups
+*.dump
 staticfiles
 
 legacy

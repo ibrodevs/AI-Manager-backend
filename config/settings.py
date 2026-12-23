@@ -150,6 +150,8 @@ CELERY_BEAT_SCHEDULE = {
     "outbox": {"task": "core.tasks.deliver_outbox", "schedule": 5.0},
     "waitlist": {"task": "core.tasks.expire_offers", "schedule": 30.0},
     "voice_leases": {"task": "core.tasks.expire_voice_leases", "schedule": 60.0},
+    "call_summaries": {"task": "core.tasks.summarize_pending_calls", "schedule": 60.0},
+    "recordings": {"task": "core.tasks.purge_recordings", "schedule": 3600.0},
 }
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 
@@ -171,8 +173,14 @@ VOICE_TRANSFER_TIMEOUT_S = int(os.getenv("VOICE_TRANSFER_TIMEOUT_S", "20"))
 # Voice gateway service keys: {"key_id": "secret"}. Active key ids are also stored in
 # ServiceCredential, so a key can be revoked without a deploy (TEL 10).
 VOICE_SERVICE_KEYS = json.loads(os.getenv("VOICE_SERVICE_KEYS_JSON", "{}") or "{}")
+# Browser test call: LiveKit address that a browser can open, and the keys that sign its token.
+LIVEKIT_PUBLIC_URL = os.getenv("LIVEKIT_PUBLIC_URL", "")
+LIVEKIT_API_KEY = os.getenv("LIVEKIT_API_KEY", "")
+LIVEKIT_API_SECRET = os.getenv("LIVEKIT_API_SECRET", "")
 AUDIO_STORAGE_ENABLED = os.getenv("AUDIO_STORAGE_ENABLED", "0") == "1"
 S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
+# Address that a browser can open: the reverse proxy forwards signed GET requests to the private storage.
+S3_PUBLIC_ENDPOINT_URL = os.getenv("S3_PUBLIC_ENDPOINT_URL", "")
 S3_REGION = os.getenv("S3_REGION", "us-east-1")
 S3_BUCKET = os.getenv("S3_BUCKET", "allmanager-recordings")
 S3_ACCESS_KEY_ID = os.getenv("S3_ACCESS_KEY_ID", "")
@@ -195,8 +203,8 @@ if AUDIO_STORAGE_ENABLED and "test" not in sys.argv:
             "Audio storage is enabled but required settings are missing: "
             + ", ".join(missing_storage)
         )
-if not 60 <= S3_PRESIGN_TTL_SECONDS <= 3600:
-    raise RuntimeError("S3_PRESIGN_TTL_SECONDS must be between 60 and 3600")
+if not 60 <= S3_PRESIGN_TTL_SECONDS <= 900:  # TZ 6: signed links live up to 15 minutes
+    raise RuntimeError("S3_PRESIGN_TTL_SECONDS must be between 60 and 900")
 if RECORDING_RETENTION_DAYS < 1:
     raise RuntimeError("RECORDING_RETENTION_DAYS must be positive")
 

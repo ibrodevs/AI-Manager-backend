@@ -296,7 +296,7 @@ def public_number(c, number):
     item = serialize(number)
     verified = bool(number.trunk_id and m.Call.objects.filter(
         company=c.company, number=number, trunk_id=number.trunk_id,
-        state__in=["received", "active", "completed"],
+        state__in=["received", "connecting", "active", "transferring", "ended"],
     ).exists())
     item.pop("trunkId", None)
     # The template, operator confirmation and destination are provisioned by
@@ -312,6 +312,12 @@ def public_number(c, number):
     item.update(trunkConfigured=bool(number.trunk_id),
                 connectionStatus="verified" if verified else "pending" if number.trunk_id else "added")
     return item
+
+
+def _call_card(c, call):
+    """State of the audio only: a link is issued by getCallRecording when somebody opens the player."""
+    recording = m.CallRecording.objects.filter(company=c.company, call=call, channel="mixed").first()
+    return {**serialize(call), "recordingStatus": recording.status if recording else "none"}
 
 
 def read(c, name, id=None, days=30):
@@ -427,15 +433,25 @@ def read(c, name, id=None, days=30):
         return calendar
     if name == "getCall":
         call = s.obj(c, m.Call, id)
-        return serialize(call)
+        return _call_card(c, call)
+    if name == "getCallRecording":
+        from .voice_calls import recording_view
+
+        return recording_view(s.obj(c, m.Call, id))
+    if name == "getVoiceStatus":
+        from .voice_status import company_status
+
+        if c.member.role not in ["owner", "admin"]:
+            raise PermissionDenied("Недостаточно прав.")
+        return company_status(c.company)
     if name == "getLead":
         lead = s.obj(c, m.Lead, id)
         return dict(
             lead=serialize(lead),
             events=serialize(lead.events.all().order_by("created_at"), True),
-            call=serialize(s.obj(c, m.Call, lead.source_id))
-            if lead.source == "call" and lead.source_id
-            else None,
+            # A staff member may own the lead without owning the call: then the card has no call.
+            call=_call_card(c, lead_call) if (lead_call := s.rows(c, m.Call).filter(pk=lead.source_id).first()
+                                          if lead.source == "call" and lead.source_id else None) else None,
             history=timeline(c, lead.contact) if lead.contact else [],
             dialog=serialize(
                 s.rows(c, m.Message)
@@ -752,6 +768,10 @@ def command(c, name, a):
         m.Call.objects.filter(company=c.company, contact=contact).update(
             caller="", summary="", turns=[], tool_calls=[]
         )
+        # Audio goes too: the hourly job deletes the objects whose retention has ended.
+        m.CallRecording.objects.filter(
+            Q(call__contact=contact) | Q(call__caller=contact.phone, call__caller__startswith="+"), company=c.company
+        ).exclude(status="deleted").update(retention_until=timezone.now())
         m.Lead.objects.filter(company=c.company, contact=contact).update(payload={})
         m.Message.objects.filter(
             company=c.company, conversation__contact=contact
@@ -922,28 +942,15 @@ def command(c, name, a):
         ).run_validation(a[0])
         # Use the same admission rules as the voice gateway, except for the
         # current AI mode: this command is precisely how the owner changes it.
-        from .telephony import admission_reasons
+        from .voice_status import ADMISSION_TEXT, activation_reasons
         from django.core.cache import cache
 
         c.company = m.Company.objects.select_for_update().get(pk=c.company.pk)
         if mode in ["on", "leads_only"]:
-            reasons, _, subscription = admission_reasons(c.company)
-            reasons = [reason for reason in reasons if reason != "ai_off"]
-            if not subscription or not subscription.lines_total:
-                reasons.append("no_paid_lines")
-            if not m.PhoneNumber.objects.filter(company=c.company, lines__gt=0).exclude(trunk_id="").exists():
-                reasons.append("no_phone")
-            messages = {
-                "company_inactive": "Компания не активирована.",
-                "moderation_pending": "Требуется одобрение модератора.",
-                "billing_inactive": "Необходимо оплатить действующий тариф.",
-                "kb_incomplete": "Опубликуйте анкету с заполнением не ниже 70%.",
-                "no_paid_lines": "На тарифе нет доступных линий.",
-                "no_phone": "Подключите телефонный номер и SIP-транк.",
-            }
+            reasons = activation_reasons(c.company, include_mode=False)
             if reasons:
                 raise ValidationError({
-                    "detail": "AI не включён: " + " ".join(messages[reason] for reason in reasons),
+                    "detail": "AI не включён: " + " ".join(ADMISSION_TEXT[reason] for reason in reasons),
                     "reasons": reasons,
                 })
         c.company.ai_mode = mode
@@ -952,6 +959,13 @@ def command(c, name, a):
         transaction.on_commit(lambda: cache.delete(f"voice-admission:{company_id}"), robust=True)
         s.audit(c, "ai.mode", c.company.pk, after={"mode": mode})
         return c.company.ai_mode
+    if name == "startVoiceTest":
+        from . import voice_test
+
+        s.demand(c, "ai")
+        started = voice_test.start(c.company)
+        s.audit(c, "voice.test", started["callId"])
+        return started
     if name == "updateAssistant":
         s.demand(c, "publish")
         data = a[0]
@@ -1450,13 +1464,20 @@ class ReadinessView(APIView):
             checks["cache"] = "ok" if cache.get(key) == "ok" else "unavailable"
         except Exception:
             checks["cache"] = "unavailable"
+        # Required for the cabinet. Voice and AI providers are optional and never fail this check.
         ready = all(value == "ok" for value in checks.values())
+        optional = {}
+        if checks["database"] == "ok" and request.query_params.get("optional") == "1":
+            from .voice_status import components
+
+            optional = {item["key"]: item["state"] for item in components()[0]}
         return Response(
             {
                 "status": "ready" if ready else "degraded",
                 "checks": checks,
                 "audioStorageEnabled": settings.AUDIO_STORAGE_ENABLED,
-                "providersConfigured": False,
+                "providersConfigured": bool(settings.ANTHROPIC_API_KEY),
+                "optional": optional,
             },
             status=200 if ready else 503,
         )

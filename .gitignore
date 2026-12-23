@@ -19,3 +19,7 @@ node_modules/
 legacy/**/node_modules/
 legacy/.turbo/
 legacy/coverage/
+
+# Local voice stand and worker data
+.voice-local/
+voice-data/

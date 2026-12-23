@@ -1,36 +1,6 @@
-"""Media, telephony and speech boundaries.
+"""Scripted doubles for protocol tests. They are never used by the worker.
 
-Real providers need external prerequisites (LiveKit credentials, a SIP trunk, a registered number).
-Without them the real adapters raise NotConfigured: the call is BLOCKED, never reported as PASS.
-Test adapters are explicit and labelled; they exercise the protocol, not the phone network."""
-
-
-class NotConfigured(RuntimeError):
-    """A real provider is missing its external prerequisite (BLOCKED)."""
-
-
-class LiveKitMedia:
-    """Self-hosted LiveKit room and agent. Needs LIVEKIT_URL, keys and a SIP inbound trunk."""
-
-    def __init__(self, url="", api_key="", api_secret=""):
-        if not (url and api_key and api_secret):
-            raise NotConfigured("LiveKit: нужны LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET (BLOCKED)")
-        raise NotConfigured("LiveKit SIP bridge: требуется SIP trunk и тестовый номер (BLOCKED)")
-
-    def participant_alive(self, external_call_id):
-        raise NotConfigured("LiveKit participant check: требуется рабочий LiveKit (BLOCKED)")
-
-
-class AsteriskSip:
-    """Self-hosted Asterisk as SIP/PBX gateway. Needs a provider trunk and a registered number."""
-
-    def __init__(self, trunk_host="", trunk_user="", trunk_password=""):
-        if not (trunk_host and trunk_user and trunk_password):
-            raise NotConfigured("Asterisk: нужны данные SIP trunk (BLOCKED)")
-        raise NotConfigured("Asterisk ARI bridge: требуется рабочий trunk (BLOCKED)")
-
-    def dial(self, target_e164, timeout_s):
-        raise NotConfigured("Asterisk dial: требуется рабочий trunk и номер сотрудника (BLOCKED)")
+The real boundaries are voice_gateway.media (LiveKit room and SIP legs) and voice_gateway.speech."""
 
 
 class TestMedia:

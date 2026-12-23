@@ -27,6 +27,8 @@ DJANGO_API_URL=http://127.0.0.1:8000/api/v1
 - [Матрица приёмки MVP и оставшиеся требования](docs/MVP_ACCEPTANCE.md)
 - [Отчёт о стабилизации этапа A](docs/PHASE_A_REPORT.md)
 - [Локальный runbook этапов 1–3](docs/STAGES_1_3_RUNBOOK.md)
+- [Голосовой контур: установка, подключение, первый звонок](docs/VOICE_RUNBOOK.md)
+- [Голосовой контур: результаты проверок и ограничения](docs/VOICE_STAGE_REPORT.md)
 - [OpenAPI](openapi.yaml)
 - [Деплой на PythonAnywhere и подключение Vercel](docs/PYTHONANYWHERE.md)
 

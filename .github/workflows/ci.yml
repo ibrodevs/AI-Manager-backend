@@ -44,6 +44,47 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: PYTHONPATH=legacy/apps/voice/src python -m unittest discover -s legacy/apps/voice/tests -q
+  voice-gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r requirements-voice.txt
+      # Fake providers and a scripted room: no keys, no network, no LiveKit.
+      - run: python -m unittest discover -s voice_gateway/tests -t . -v
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose files with generated secrets
+        run: |
+          scripts/generate-env.sh > .env.docker
+          docker compose --env-file .env.docker --profile voice config --quiet
+          printf 'PUBLIC_IP=203.0.113.10\nAPI_DOMAIN=api.example.com\nLIVEKIT_DOMAIN=lk.example.com\nMEDIA_DOMAIN=media.example.com\nACME_EMAIL=ops@example.com\nSIP_OPERATOR_ADDRESS=198.51.100.5:5060\nSIP_OPERATOR_MATCH=198.51.100.0/24\n' >> .env.docker
+          docker compose -f compose.yaml -f compose.staging.yaml --env-file .env.docker --profile voice config --quiet
+      - run: docker run --rm -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" -e API_DOMAIN=a.example.com -e LIVEKIT_DOMAIN=l.example.com -e MEDIA_DOMAIN=m.example.com -e ACME_EMAIL=o@example.com -e S3_BUCKET=b caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Start the base stack and check roles, migrations and restart
+        run: |
+          docker compose --env-file .env.docker up --build -d --wait api worker
+          curl -fsS http://127.0.0.1:8000/ready/
+          docker compose --env-file .env.docker restart api
+          docker compose --env-file .env.docker up -d --wait api
+          docker compose --env-file .env.docker exec -T api python manage.py migrate --check
+      - name: No secrets inside the images
+        run: |
+          docker compose --env-file .env.docker run --rm --no-deps --entrypoint sh api -c \
+            'found=$(find /app -maxdepth 2 \( -name ".env*" ! -name "*.example" \) -o -maxdepth 2 -name "*.dump"); test -z "$found" || { echo "$found"; exit 1; }'
+      - name: Start the voice profile with labelled test speech
+        run: |
+          sed -i -e 's/^VOICE_STT_PROVIDER=.*/VOICE_STT_PROVIDER=test/' -e 's/^VOICE_TTS_PROVIDER=.*/VOICE_TTS_PROVIDER=test/' -e 's/^VOICE_VAD=.*/VOICE_VAD=energy/' .env.docker
+          dc() { docker compose --env-file .env.docker --profile voice "$@"; }
+          dc exec -T api python manage.py voice_service_key --add gateway-1
+          dc up --build -d --wait livekit livekit-sip asterisk voice-worker || { dc logs --tail 80 livekit livekit-sip asterisk voice-worker; exit 1; }
+          # Proves that Asterisk could read the generated configuration after it dropped root.
+          dc exec -T asterisk asterisk -rx 'pjsip show endpoints' | tee /tmp/endpoints
+          grep -q 'livekit' /tmp/endpoints && grep -q 'operator' /tmp/endpoints
+          dc exec -T voice-worker python -m voice_gateway.doctor
   legacy-services:
     runs-on: ubuntu-latest
     defaults:

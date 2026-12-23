@@ -79,3 +79,37 @@ def expire_voice_leases():
     from .telephony import expire_stale_calls
 
     return expire_stale_calls()
+
+
+@shared_task(ignore_result=True)
+def summarize_call(company_id, call_id):
+    from .voice_calls import summarize
+
+    return summarize(company_id, call_id)
+
+
+@shared_task
+def summarize_pending_calls(limit=20):
+    """Safety net: calls whose task was lost, failed, or never queued because the broker was down."""
+    from .voice_calls import summarize
+
+    done = 0
+    for company_id in list(m.Company.objects.values_list("pk", flat=True)):
+        with transaction.atomic():
+            set_tenant(company_id)
+            pending = list(m.Call.objects.filter(
+                company_id=company_id, postprocess_status="pending", ended_at__lt=timezone.now() - timedelta(seconds=30),
+            ).values_list("pk", flat=True)[:limit])
+        for call_id in pending:
+            summarize(company_id, call_id)
+            done += 1
+    return done
+
+
+@shared_task
+def purge_recordings():
+    from .voice_calls import purge_recordings as purge
+
+    if not settings.AUDIO_STORAGE_ENABLED:
+        return 0
+    return sum(purge(company_id) for company_id in list(m.Company.objects.values_list("pk", flat=True)))

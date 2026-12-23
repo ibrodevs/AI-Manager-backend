@@ -42,6 +42,9 @@ class GatewayClient:
 
     def send_raw(self, path, raw, call_session=None):
         """One signed attempt. Every attempt gets a fresh timestamp and signature (TEL 11)."""
+        return self.transport("POST", path, self._headers(path, raw, call_session), raw)
+
+    def _headers(self, path, raw, call_session=None):
         stamp = str(int(time.time()))
         headers = {
             "Content-Type": "application/json",
@@ -51,7 +54,7 @@ class GatewayClient:
         }
         if call_session:
             headers["X-Call-Session"] = call_session
-        return self.transport("POST", path, headers, raw)
+        return headers
 
     def post(self, path, payload, call_session=None):
         raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -64,6 +67,26 @@ class GatewayClient:
     def canonical(payload):
         """The exact bytes that the outbox stores and resends (same body, new signature each time)."""
         return json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    def turn_stream(self, call_id, session_token, message, turn_id, timeout_s=30.0):
+        """Yields the JSON lines of one turn as Django writes them: `say` pieces, then `final` or `error`."""
+        path = f"/api/v1/voice/calls/{call_id}/turns/stream/"
+        raw = self.canonical({"message": message, "turnId": turn_id})
+        request = urllib.request.Request(self.base_url + path, data=raw, method="POST", headers=self._headers(path, raw, session_token))
+        try:
+            with urllib.request.urlopen(request, timeout=timeout_s) as response:
+                for line in response:
+                    if line.strip():
+                        yield json.loads(line)
+        except urllib.error.HTTPError as exc:
+            try:
+                body = json.loads(exc.read() or b"{}")
+            except json.JSONDecodeError:
+                body = {}
+            raise GatewayError(exc.code, body) from exc
+
+    def call_action(self, call_id, session_token, action, payload=None):
+        return self.post(f"/api/v1/voice/calls/{call_id}/{action}/", payload or {}, call_session=session_token)
 
     def route(self, trunk_id, dialed, caller, external_call_id):
         return self.post("/api/v1/voice/route/", {

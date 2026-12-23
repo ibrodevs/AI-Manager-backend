@@ -324,6 +324,14 @@ class Call(TenantModel):
     conversation = models.ForeignKey(
         "Conversation", null=True, blank=True, on_delete=models.SET_NULL, related_name="calls"
     )
+    # Measured by the gateway only (timings, usage). Empty means "not measured", never zero.
+    metrics = models.JSONField(default=dict, blank=True)
+    # Post-call summary job. Empty for calls that never had a dialogue.
+    postprocess_status = models.CharField(
+        max_length=12, blank=True, default="", choices=choices("pending done failed")
+    )
+    postprocess_attempts = models.PositiveIntegerField(default=0)
+    summary_engine = models.CharField(max_length=20, blank=True, default="")
 
     class Meta(TenantModel.Meta):
         constraints = [
@@ -475,6 +483,16 @@ class ServiceCredential(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
     revoked_at = models.DateTimeField(null=True, blank=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
+
+
+class VoiceGatewayStatus(models.Model):
+    """Last self-report of a voice worker. Platform-wide: holds component states only, no tenant data."""
+
+    instance_id = models.CharField(max_length=80, unique=True)
+    reported_at = models.DateTimeField(default=timezone.now)
+    active_calls = models.PositiveIntegerField(default=0)
+    outbox_pending = models.PositiveIntegerField(default=0)
+    components = models.JSONField(default=dict)
 
 
 class ToolAction(TenantModel):

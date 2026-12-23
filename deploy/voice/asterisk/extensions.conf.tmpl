@@ -1,0 +1,36 @@
+; Calls go only operator -> LiveKit and LiveKit -> operator. There is no other route, so the PBX cannot be
+; used to reach arbitrary numbers from outside.
+[general]
+static=yes
+writeprotect=yes
+
+[globals]
+TRUNK_ID=${VOICE_TRUNK_ID}
+FALLBACK=${PBX_FALLBACK_NUMBER}
+OUTBOUND_CID=${VOICE_OUTBOUND_NUMBER}
+
+[from-operator]
+exten => _+X.,1,Goto(to-ai,${EXTEN},1)
+exten => _X.,1,Goto(to-ai,+${EXTEN},1)
+
+[add-trunk]
+; The platform trunk is stated by this PBX. Headers of the incoming leg are never copied to this one.
+exten => s,1,Set(PJSIP_HEADER(add,X-Trunk-Id)=${TRUNK_ID})
+ same => n,Return()
+
+[to-ai]
+exten => _+X.,1,NoOp(inbound ${UNIQUEID})
+ same => n,Dial(PJSIP/${EXTEN}@livekit,30,b(add-trunk^s^1))
+; 486 means that Django refused the call (AI off, no line, not paid) or no worker is free.
+ same => n,GotoIf($["${DIALSTATUS}" = "ANSWER"]?done)
+ same => n,GotoIf($["${FALLBACK}" = ""]?refuse)
+ same => n,Dial(PJSIP/${FALLBACK}@operator,30)
+ same => n,GotoIf($["${DIALSTATUS}" = "ANSWER"]?done)
+ same => n(refuse),Hangup(17)
+ same => n(done),Hangup()
+
+[from-livekit]
+; A staff leg. Only international numbers; premium and unknown formats do not match.
+exten => _+X.,1,Set(CALLERID(num)=${OUTBOUND_CID})
+ same => n,Dial(PJSIP/${EXTEN}@operator,80)
+ same => n,Hangup(${HANGUPCAUSE})

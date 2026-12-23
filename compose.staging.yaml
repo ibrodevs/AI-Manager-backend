@@ -1,15 +1,50 @@
-# Staging-only override for the voice profile. Apply with:
-#   docker compose -f compose.yaml -f compose.staging.yaml --env-file <staging.env> --profile voice up -d
+# Public server. Apply with:
+#   docker compose -f compose.yaml -f compose.staging.yaml --env-file .env.staging --profile voice up -d --build
 # Public exposure is allowed ONLY here and only after the network rules below are in place.
 #
 # Required network rules (provider side and host firewall):
-#   - SIP signalling UDP/TCP 5060 from the SIP trunk provider's published addresses only.
-#   - RTP UDP 10000-10100 from the same provider addresses only.
-#   - LiveKit 7880 (HTTPS via reverse proxy) and 7881 (TCP) only if clients connect directly.
-#   - PostgreSQL, Redis and SeaweedFS stay private in every profile.
+#   - 80/tcp, 443/tcp, 443/udp: everyone (Caddy: API, LiveKit signalling, signed audio links).
+#   - 5060 udp/tcp and 10000-10100/udp: ONLY the SIP operator's published addresses.
+#   - 7881/tcp and 50000-50100/udp: everyone, only when the browser test call is used.
+#   - PostgreSQL, Redis, SeaweedFS, livekit-sip and the voice worker stay private in every profile.
+# Docker publishes ports past ufw: put the SIP rule into the DOCKER-USER chain or the provider's firewall.
 services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN}
+      LIVEKIT_DOMAIN: ${LIVEKIT_DOMAIN:?Set LIVEKIT_DOMAIN}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:?Set MEDIA_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+      S3_BUCKET: ${S3_BUCKET:-allmanager-recordings}
+    ports:
+    - 80:80
+    - 443:443
+    - 443:443/udp
+    volumes:
+    - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    - caddydata:/data
+    depends_on: [api]
+  api:
+    environment:
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api,${API_DOMAIN}
+      DJANGO_TRUST_PROXY: '1'
+      S3_PUBLIC_ENDPOINT_URL: https://${MEDIA_DOMAIN}
+      LIVEKIT_PUBLIC_URL: wss://${LIVEKIT_DOMAIN}
+  livekit:
+    command: [--node-ip, '${PUBLIC_IP:?Set PUBLIC_IP}']
+    ports: !override
+    - 7881:7881
+    - 50000-50100:50000-50100/udp
   asterisk:
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP}
+      SIP_OPERATOR_ADDRESS: ${SIP_OPERATOR_ADDRESS:?Set SIP_OPERATOR_ADDRESS}
+      SIP_OPERATOR_MATCH: ${SIP_OPERATOR_MATCH:?Set SIP_OPERATOR_MATCH}
     ports: !override
     - 5060:5060/udp
     - 5060:5060/tcp
     - 10000-10100:10000-10100/udp
+volumes:
+  caddydata: null

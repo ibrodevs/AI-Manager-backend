@@ -195,6 +195,9 @@ def serializer_for(model, readonly=()):
         {
             "model": model,
             "exclude": (["company", "created_by"] if model is m.Contact else
+                        # Transport internals of a call are not part of any client contract.
+                        ["company", "session_token_hash", "session_expires_at", "lease_expires_at",
+                         "postprocess_attempts"] if model is m.Call else
                         ["company"] if issubclass(model, m.TenantModel) else []),
             "read_only_fields": ["id", "created_at", *readonly],
         },

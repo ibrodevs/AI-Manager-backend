@@ -17,6 +17,14 @@ urlpatterns = [
     path("api/v1/assistant/turns/", api.AssistantTurnView.as_view()),
     path("api/v1/voice/route/", voice_views.VoiceRouteView.as_view()),
     path("api/v1/voice/calls/<uuid:call_id>/turns/", voice_views.VoiceCallTurnView.as_view()),
+    path("api/v1/voice/calls/<uuid:call_id>/turns/stream/", voice_views.VoiceCallTurnStreamView.as_view()),
+    *[
+        path(f"api/v1/voice/calls/<uuid:call_id>/{action}/", voice_views.VoiceCallActionView.as_view(action=action))
+        for action in voice_views.VoiceCallActionView.ACTIONS
+    ],
+    path("api/v1/voice/recordings/", voice_views.VoiceRecordingStartView.as_view()),
+    path("api/v1/voice/recordings/complete/", voice_views.VoiceRecordingCompleteView.as_view()),
+    path("api/v1/voice/status/", voice_views.VoiceStatusView.as_view()),
     path("api/v1/voice/events/", voice_views.VoiceEventView.as_view()),
     path("api/v1/voice/calls/<uuid:call_id>/transfer-result/", voice_views.VoiceTransferResultView.as_view()),
     path("api/v1/voice/reconcile/", voice_views.VoiceReconcileView.as_view()),
